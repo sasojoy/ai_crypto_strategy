@@ -62,6 +62,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, THIS_DIR)
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 load_dotenv(os.path.join(ROOT, '.env'))
+import src.tasklog  # noqa: E402,F401  (pythonw: stdout/stderr -> logs/tasks/)
+
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 

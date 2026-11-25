@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import src.tasklog  # noqa: F401  (pythonw: stdout/stderr -> logs/tasks/)
 from src.notifier import send_telegram_msg
 import forward_tracker
 import brk4h

@@ -22,6 +22,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import src.tasklog  # noqa: F401  (pythonw: stdout/stderr -> logs/tasks/)
 import momentum_monitor_v3 as v3
 
 STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state')

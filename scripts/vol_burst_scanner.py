@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ARGS, sys.argv = sys.argv[1:], sys.argv[:1]
 from fetch_holdout_2026 import coins  # noqa: E402
+import src.tasklog  # noqa: E402,F401  (pythonw: stdout/stderr -> logs/tasks/)
 from src.notifier import send_telegram_msg  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,33 +55,58 @@ def tradable(ex, bases):
     return [b for b in bases if f'{b}/USDT:USDT' in ex.markets and ex.markets[f'{b}/USDT:USDT'].get('active', True)]
 
 
-def ann30(ex):
-    h = ex.fetch_funding_rate_history('BTC/USDT:USDT', limit=90)
-    return float(np.mean([x['fundingRate'] for x in h]) * 3 * 365)
+# --- 2026-11-23: backfill after an outage ----------------------------------
+# The scanner used to look at the last closed bar only, so every hour the
+# machine was off (2026-11-10..14: ~70 h) left a permanent hole in the
+# out-of-sample log. It now evaluates every closed bar since the previous
+# heartbeat with the SAME event definition, and computes F1/F2 from the
+# funding settlements that existed when that bar closed (as-of), which is
+# what an on-time run would have seen. Nothing about the rule changes.
+# A backfilled row is recognisable by logged_utc - bar_time > BACKFILL_LAG_H
+# (an on-time row is logged ~1h06 after its bar opens); report() splits on it.
+# Telegram is sent only for the latest bar -- a late S1 is not actionable.
+# `--since YYYY-MM-DD` forces a start time (one-off repair of old holes).
+MAX_BARS = 1500          # Binance kline limit per request
+ASOF_SLACK = pd.Timedelta(minutes=10)
+BACKFILL_LAG_H = 2
 
 
-def funding_pct(ex, bases):
-    f = {}
-    for b in bases:
-        try:
-            h = ex.fetch_funding_rate_history(f'{b}/USDT:USDT', limit=21)
-            if h:
-                f[b] = float(np.mean([x['fundingRate'] for x in h]))
-        except Exception:
-            pass
-    s = pd.Series(f)
-    return s.rank(pct=True)
+def funding_history(ex, sym, n):
+    """[(timestamp, rate)] of the most recent n settlements, oldest first."""
+    h = ex.fetch_funding_rate_history(sym, limit=min(n, 1000))
+    return sorted((pd.Timestamp(int(x['timestamp']), unit='ms', tz='UTC'), float(x['fundingRate'])) for x in h)
 
 
-def last_closed_bar(ex, b):
-    o = ex.fetch_ohlcv(f'{b}/USDT:USDT', '1h', limit=60)
-    df = pd.DataFrame(o, columns=['ts', 'open', 'high', 'low', 'close', 'volume']).iloc[:-1]
+def asof_mean(hist, t_close, n):
+    """Mean of the last n settlements at or before the bar's close."""
+    r = [v for ts, v in hist if ts <= t_close + ASOF_SLACK][-n:]
+    return float(np.mean(r)) if r else np.nan
+
+
+def closed_bars(ex, b, n):
+    o = ex.fetch_ohlcv(f'{b}/USDT:USDT', '1h', limit=n)
+    df = pd.DataFrame(o, columns=['ts', 'open', 'high', 'low', 'close', 'volume']).iloc[:-1].copy()
     pc = df['close'].shift(1)
     tr = pd.concat([df['high'] - df['low'], (df['high'] - pc).abs(), (df['low'] - pc).abs()], axis=1).max(axis=1)
-    atr = tr.rolling(14).mean().iloc[-1]
-    vr = df['volume'].iloc[-1] / df['volume'].iloc[-20:].mean()
-    r = df.iloc[-1]
-    return pd.Timestamp(int(r.ts), unit='ms', tz='UTC'), float(r.open), float(r.close), float(vr), float(atr)
+    df['atr'] = tr.rolling(14).mean()
+    df['vr'] = df['volume'] / df['volume'].rolling(20).mean()
+    df['t'] = pd.to_datetime(df['ts'], unit='ms', utc=True)
+    return df
+
+
+def scan_start():
+    """First bar (open time) to evaluate, or None = latest closed bar only."""
+    for i, a in enumerate(ARGS):
+        if a == '--since' and i + 1 < len(ARGS):
+            return pd.Timestamp(ARGS[i + 1], tz='UTC')
+    try:
+        with open(HEART) as fh:
+            last = pd.Timestamp(fh.read().strip())
+        # the run at `last` handled the bar that opened one hour before floor(last);
+        # start one bar earlier still, so a coin whose fetch failed then gets a retry
+        return last.floor('h') - pd.Timedelta(hours=1)
+    except (OSError, ValueError):
+        return None
 
 
 def already_logged():
@@ -97,30 +123,63 @@ def scan():
     with open(os.path.join(S, 'forward_frozen_cutoffs.json')) as fh:
         cut = json.load(fh)
     bases = [b for b in tradable(ex, coins()) if b in cut]
-    g = ann30(ex)
-    f1 = g > GATE
-    pct = funding_pct(ex, bases)
-    seen = already_logged()
-    rows, alerts = [], []
+    now = pd.Timestamp.now(tz='UTC')
+    latest = now.floor('h') - pd.Timedelta(hours=1)          # open time of the last closed bar
+    start = scan_start()
+    start = latest if start is None else min(start, latest)
+    span = int((latest - start) / pd.Timedelta(hours=1)) + 1  # bars to evaluate per coin
+    if span + 40 > MAX_BARS:
+        print(f'gap of {span} bars exceeds one request; only the last {MAX_BARS - 40} are evaluated')
+        start = latest - pd.Timedelta(hours=MAX_BARS - 41)
+    n_bars = min(MAX_BARS, max(60, span + 40))
+    extra = span + 3                                           # settlements that may fall inside the span
+    btc = funding_history(ex, 'BTC/USDT:USDT', 90 + extra)
+    fund = {}
     for b in bases:
         try:
-            t, o, c, vr, a = last_closed_bar(ex, b)
+            fund[b] = funding_history(ex, f'{b}/USDT:USDT', 21 + extra)
+        except Exception:  # noqa: BLE001
+            pass
+    regime = {}
+
+    def flags_at(t):
+        """(ann30, percentile Series) from the settlements known at this bar's close."""
+        if t not in regime:
+            tc = t + pd.Timedelta(hours=1)
+            m = pd.Series({b: asof_mean(h, tc, 21) for b, h in fund.items()}).dropna()
+            regime[t] = (asof_mean(btc, tc, 90) * 3 * 365, m.rank(pct=True))
+        return regime[t]
+
+    g = flags_at(latest)[0]
+    f1 = g > GATE
+    seen = already_logged()
+    rows, alerts, n_back = [], [], 0
+    for b in bases:
+        try:
+            df = closed_bars(ex, b, n_bars)
         except Exception as e:  # noqa: BLE001
             print(f'{b}: fetch failed {e}')
             continue
-        key = (t.strftime('%Y-%m-%d %H:%M'), b)
-        if vr <= cut[b] or c == o or np.isnan(a) or key in seen:
-            continue
-        sgn = 1 if c > o else -1
-        p = float(pct.get(b, np.nan))
-        f2 = bool((p < 0.8) if sgn > 0 else (p > 0.2)) if not np.isnan(p) else False
-        s1 = bool(f1 and f2)
-        sl, tp = c - sgn * 2 * a, c + sgn * 4 * a
-        rows.append(dict(bar_time=key[0], coin=b, direction='long' if sgn > 0 else 'short', vol_ratio=round(vr, 3),
-                         cutoff=round(cut[b], 3), ann30=round(g, 4), F1=f1, pct=round(p, 3), F2=f2, S1=s1,
-                         price=c, atr=a, sl=sl, tp=tp, logged_utc=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')))
-        if s1:
-            alerts.append(f'{b} {"多" if sgn > 0 else "空"} @ {c:.6g}  SL {sl:.6g}  TP {tp:.6g}  量比 {vr:.1f}  費率百分位 {p*100:.0f}')
+        for r in df[(df.t >= start) & (df.t <= latest)].itertuples():
+            key = (r.t.strftime('%Y-%m-%d %H:%M'), b)
+            if not (r.vr > cut[b]) or r.close == r.open or np.isnan(r.atr) or key in seen:
+                continue
+            c, a, vr = float(r.close), float(r.atr), float(r.vr)
+            gb, pct = flags_at(r.t)
+            fb = gb > GATE
+            sgn = 1 if c > r.open else -1
+            p = float(pct.get(b, np.nan))
+            f2 = bool((p < 0.8) if sgn > 0 else (p > 0.2)) if not np.isnan(p) else False
+            s1 = bool(fb and f2)
+            sl, tp = c - sgn * 2 * a, c + sgn * 4 * a
+            rows.append(dict(bar_time=key[0], coin=b, direction='long' if sgn > 0 else 'short', vol_ratio=round(vr, 3),
+                             cutoff=round(cut[b], 3), ann30=round(gb, 4), F1=fb, pct=round(p, 3), F2=f2, S1=s1,
+                             price=c, atr=a, sl=sl, tp=tp, logged_utc=now.strftime('%Y-%m-%d %H:%M')))
+            if r.t < latest:
+                n_back += 1
+            elif s1:
+                alerts.append(f'{b} {"多" if sgn > 0 else "空"} @ {c:.6g}  SL {sl:.6g}  TP {tp:.6g}  量比 {vr:.1f}  費率百分位 {p*100:.0f}')
+    rows.sort(key=lambda x: x['bar_time'])
     new = not os.path.exists(LOG)
     with open(LOG, 'a', newline='', encoding='utf-8') as fh:
         w = csv.DictWriter(fh, fieldnames=COLS)
@@ -130,7 +189,8 @@ def scan():
             w.writerow(r)
     with open(HEART, 'w') as fh:
         fh.write(datetime.now(timezone.utc).isoformat())
-    print(f'ann30 {g*100:.1f}% gate {"ON" if f1 else "off"}; {len(bases)} coins; {len(rows)} new events; {len(alerts)} S1 alerts')
+    print(f'ann30 {g*100:.1f}% gate {"ON" if f1 else "off"}; {len(bases)} coins; {len(rows)} new events '
+          f'({n_back} backfilled from {span} bars since {start:%m-%d %H:%M}); {len(alerts)} S1 alerts')
     if alerts:
         msg = (f'📣 量能爆發 S1 訊號（BTC 費率年化 {g*100:.1f}% > 10%）\n' + '\n'.join(alerts) +
                '\n框架：SL 2×／TP 4×ATR、最長 7 天，抱到出場不干預。\n'
@@ -142,7 +202,8 @@ def report():
     if not os.path.exists(LOG):
         print('no signals logged yet')
         return
-    d = pd.read_csv(LOG, parse_dates=['bar_time'])
+    d = pd.read_csv(LOG, parse_dates=['bar_time', 'logged_utc'])
+    d['backfilled'] = (d.logged_utc - d.bar_time) > pd.Timedelta(hours=BACKFILL_LAG_H)
     ex = ex_public()
     out = []
     for b, g in d.groupby('coin'):
@@ -169,13 +230,14 @@ def report():
             if px is None:
                 continue
             R = (sgn * (px - r.price) / r.price - COST) / (2 * r.atr / r.price)
-            out.append(dict(coin=b, bar_time=r.bar_time, direction=r.direction, S1=r.S1, F1=r.F1, F2=r.F2, status=status, r=R))
+            out.append(dict(coin=b, bar_time=r.bar_time, direction=r.direction, S1=r.S1, F1=r.F1, F2=r.F2, backfilled=r.backfilled, status=status, r=R))
     x = pd.DataFrame(out)
     if x.empty:
         print('no closed signals yet')
         return
     x.to_csv(os.path.join(OUT, 'vol_burst_forward_closed.csv'), index=False)
-    for lab, m in (('all events', x.index == x.index), ('S1', x.S1), ('F2 only (regime off)', x.F2 & ~x.F1)):
+    for lab, m in (('all events', x.index == x.index), ('S1', x.S1), ('F2 only (regime off)', x.F2 & ~x.F1),
+                   ('logged on time', ~x.backfilled), ('backfilled after outage', x.backfilled)):
         g = x[m]
         if len(g):
             print(f'{lab:22s} n={len(g):5d} meanR={g.r.mean():+.3f} win={(g.r>0).mean()*100:4.1f}%')

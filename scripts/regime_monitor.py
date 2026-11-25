@@ -28,6 +28,7 @@ import requests
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import src.tasklog  # noqa: E402,F401  (pythonw: stdout/stderr -> logs/tasks/)
 from src.notifier import send_telegram_msg  # noqa: E402
 
 OUT_DIR = os.path.join(ROOT, 'data', 'forward')

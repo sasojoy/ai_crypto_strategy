@@ -57,6 +57,8 @@ import ccxt.pro as ccxtpro
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'paper_trading'))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import src.tasklog  # noqa: E402,F401  (pythonw: stdout/stderr -> logs/tasks/)
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')

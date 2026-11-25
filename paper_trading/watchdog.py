@@ -51,7 +51,61 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stderr.reconfigure(encoding='utf-8')
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.notifier import send_telegram_msg
+import src.tasklog  # noqa: E402,F401  (pythonw: stdout/stderr -> logs/tasks/)
+import requests  # noqa: E402
+from src.notifier import send_telegram_msg  # noqa: E402
+
+# --- 2026-11-23: whole-machine outages -------------------------------------
+# This watchdog lives on the machine it watches, so it is silent exactly when
+# the machine sleeps, loses power or waits at the logon screen (2026-11-10..14:
+# 70 of 75 hours down, nothing reported). Two additions:
+#   1. Dead-man ping: every run GETs DEADMAN_PING_URL (.env; e.g. a
+#      healthchecks.io check with period 15 min / grace 20 min). When pings
+#      stop, that outside service raises the alarm. Unset = disabled.
+#   2. Downtime ledger: each run stamps WATCHDOG_LAST_RUN; a gap longer than
+#      DOWNTIME_GAP_MINUTES between stamps is appended to DOWNTIME_LOG and
+#      reported on recovery. health_check.py sums the last 7 days from it.
+STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state')
+WATCHDOG_LAST_RUN = os.path.join(STATE_DIR, 'watchdog_last_run.txt')
+DOWNTIME_LOG = os.path.join(STATE_DIR, 'downtime_log.csv')
+DOWNTIME_GAP_MINUTES = 40  # task interval is 15 min; two missed runs = outage
+
+
+def ping_deadman(failed=False):
+    url = (os.getenv('DEADMAN_PING_URL') or '').strip()
+    if not url:
+        return
+    try:
+        requests.get(url.rstrip('/') + ('/fail' if failed else ''), timeout=10)
+    except Exception as e:  # noqa: BLE001
+        print(f'dead-man ping failed: {e}')
+
+
+def record_downtime():
+    """Stamp this run; return a report line if the previous stamp is too old."""
+    now = datetime.now(timezone.utc)
+    line = None
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        if os.path.exists(WATCHDOG_LAST_RUN):
+            with open(WATCHDOG_LAST_RUN) as f:
+                prev = datetime.fromisoformat(f.read().strip())
+            gap_min = (now - prev).total_seconds() / 60.0
+            if gap_min > DOWNTIME_GAP_MINUTES:
+                new = not os.path.exists(DOWNTIME_LOG)
+                with open(DOWNTIME_LOG, 'a', encoding='utf-8') as f:
+                    if new:
+                        f.write('down_from_utc,up_at_utc,minutes,source\n')
+                    f.write(f'{prev:%Y-%m-%d %H:%M},{now:%Y-%m-%d %H:%M},{gap_min:.0f},watchdog\n')
+                local = '%m/%d %H:%M'
+                line = (f"⏱️ 整台機器停擺 {gap_min / 60:.1f} 小時"
+                        f"（{prev.astimezone():{local}} → {now.astimezone():{local}}），"
+                        f"期間所有排程都沒有執行；已記錄到 downtime_log.csv")
+        with open(WATCHDOG_LAST_RUN, 'w') as f:
+            f.write(now.isoformat())
+    except Exception as e:  # noqa: BLE001
+        print(f'downtime ledger failed: {e}')
+    return line
 
 WS_DETECTOR_TASK = 'LiveTrading-WsEntryDetector'
 WS_HEARTBEAT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -73,6 +127,7 @@ TASKS = {
     'PaperTrading-ThresholdReport': 60,
     'PaperTrading-RegimeMonitor': 1440,
     'PaperTrading-VolBurstScanner': 60,  # 2026-11-08: hourly :06, P6 S1 volume-burst scanner (notifies only when BTC funding ann30 > 10%)
+    'PaperTrading-ForwardReport': 10080,  # 2026-11-23: weekly Monday 09:00 forward-tracker Telegram report (was unwatched)
     'LiveTrading-FundingCarry': 10080,  # 2026-10-25: weekly Monday 08:05, K1 funding-carry rebalance (dry or mainnet per .env)  # 2026-10-18: daily 09:05, funding-30d / quarterly-basis state
     'LiveTrading-V7Testnet': 1,  # 2026-09-22: shortened from 5min to 1min to cut the signal-to-
                                  # execution slippage window (real (testnet) order-execution loop
@@ -150,7 +205,7 @@ def check_ws_detector():
         try:
             with open(WS_HEARTBEAT_PATH) as f:
                 last_beat = datetime.fromisoformat(f.read().strip())
-            age_min = (datetime.utcnow() - last_beat).total_seconds() / 60.0
+            age_min = (datetime.now(timezone.utc).replace(tzinfo=None) - last_beat).total_seconds() / 60.0
         except (ValueError, OSError):
             age_min = None  # unparseable/unreadable -- treat the same as "no heartbeat yet"
 
@@ -164,6 +219,9 @@ def check_ws_detector():
 def main():
     now = datetime.now().astimezone()
     reports = []
+    downtime = record_downtime()
+    if downtime:
+        reports.append(downtime)
 
     for name, interval_min in TASKS.items():
         info = get_task_info(name)
@@ -225,4 +283,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        ping_deadman(failed=True)
+        raise
+    ping_deadman()

@@ -31,7 +31,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 if hasattr(sys.stdout, 'reconfigure'):
@@ -56,7 +56,20 @@ TASKS = {
     'PaperTrading-ThresholdReport': 60,
     'PaperTrading-Watchdog': 15,
     'LiveTrading-V7Testnet': 1,
+    # 2026-11-23: these five were running but never checked here
+    'PaperTrading-VolBurstScanner': 60,
+    'PaperTrading-RegimeMonitor': 1440,
+    'PaperTrading-ForwardReport': 10080,
+    'LiveTrading-FundingCarry': 10080,
 }
+# Interval tasks may be up to 3x late before flagging; weekly/daily ones get 1.2x
+# (3x a week would hide two missed Mondays).
+LONG_INTERVAL_MIN = 1440
+WS_TASK = 'LiveTrading-WsEntryDetector'
+WS_HEARTBEAT_PATH = os.path.join(LIVE_STATE_DIR, 'ws_detector_heartbeat.txt')
+WS_HEARTBEAT_STALE_MINUTES = 3
+DOWNTIME_LOG = os.path.join(PAPER_STATE_DIR, 'downtime_log.csv')
+DOWNTIME_WINDOW_DAYS = 7
 
 
 def run_ps(cmd):
@@ -106,7 +119,7 @@ def check_scheduled_tasks():
             try:
                 age_min = (datetime.now().astimezone() - datetime.fromisoformat(last_run)).total_seconds() / 60
                 interval = TASKS.get(name, 60)
-                if age_min > interval * 3:
+                if age_min > interval * (1.2 if interval >= LONG_INTERVAL_MIN else 3):
                     flags.append(f"已經{age_min:.0f}分鐘沒執行（預期每{interval}分鐘）")
                     ok = False
             except Exception:
@@ -115,11 +128,62 @@ def check_scheduled_tasks():
             print(f"  ⚠️ {name}：{'；'.join(flags)}")
         else:
             print(f"  ✅ {name}：正常（State={state}）")
+
+    # The WS daemon has no interval; it is alive if its heartbeat file is fresh
+    # (same rule watchdog.py uses to restart it). The file holds a naive UTC time.
+    try:
+        with open(WS_HEARTBEAT_PATH) as f:
+            beat = datetime.fromisoformat(f.read().strip())
+        age = (datetime.now(timezone.utc).replace(tzinfo=None) - beat).total_seconds() / 60
+        if age > WS_HEARTBEAT_STALE_MINUTES:
+            print(f"  ⚠️ {WS_TASK}：心跳已 {age:.1f} 分鐘沒更新")
+            ok = False
+        else:
+            print(f"  ✅ {WS_TASK}：正常（心跳 {age * 60:.0f} 秒前）")
+    except (OSError, ValueError) as e:
+        print(f"  ⚠️ {WS_TASK}：讀不到心跳檔（{e}）")
+        ok = False
     return ok
 
 
+def check_downtime():
+    """Whole-machine outages in the last DOWNTIME_WINDOW_DAYS days, from the ledger
+    watchdog.py appends to (a gap > 40 min between its 15-minute runs). Everything
+    stops during these -- signals are missed and positions are watched only by the
+    exchange-side SL/TP -- so any downtime makes this check fail."""
+    print(f"\n{'='*78}\n2. 整機停擺紀錄（最近 {DOWNTIME_WINDOW_DAYS} 天）\n{'='*78}")
+    if not os.path.exists(DOWNTIME_LOG):
+        print("  ✅ 沒有停擺紀錄（downtime_log.csv 尚未建立）")
+        return True
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    total, shown = 0.0, 0
+    with open(DOWNTIME_LOG, encoding='utf-8') as f:
+        for line in list(f)[1:]:
+            parts = line.strip().split(',')
+            if len(parts) < 3:
+                continue
+            try:
+                down = datetime.strptime(parts[0], '%Y-%m-%d %H:%M')
+                up = datetime.strptime(parts[1], '%Y-%m-%d %H:%M')
+            except ValueError:
+                continue
+            if (now - up).total_seconds() > DOWNTIME_WINDOW_DAYS * 86400:
+                continue
+            hours = (up - down).total_seconds() / 3600
+            total += hours
+            shown += 1
+            print(f"  ⚠️ {parts[0]} → {parts[1]} UTC  停擺 {hours:.1f} 小時"
+                  f"（{parts[3] if len(parts) > 3 else ''}）")
+    if not shown:
+        print("  ✅ 沒有停擺")
+        return True
+    pct = total / (DOWNTIME_WINDOW_DAYS * 24) * 100
+    print(f"  合計停擺 {total:.1f} 小時，佔這 {DOWNTIME_WINDOW_DAYS} 天的 {pct:.0f}%")
+    return False
+
+
 def check_live_v7():
-    print(f"\n{'='*78}\n2. live_v7 (testnet) 本機/交易所對帳\n{'='*78}")
+    print(f"\n{'='*78}\n3. live_v7 (testnet) 本機/交易所對帳\n{'='*78}")
     ok = True
     state_path = os.path.join(LIVE_STATE_DIR, 'live_v7_state.json')
     if not os.path.exists(state_path):
@@ -209,7 +273,7 @@ def check_live_v7():
 
 
 def check_paper_monitors():
-    print(f"\n{'='*78}\n3. 模擬盤現況（v1/v7/v8）\n{'='*78}")
+    print(f"\n{'='*78}\n4. 模擬盤現況（v1/v7/v8）\n{'='*78}")
     files = [
         ('v1整點版', 'momentum_state.json', 'open_positions'),
         ('v7提早進場+重倉版', 'momentum_v7_state.json', 'positions'),
@@ -230,11 +294,12 @@ def check_paper_monitors():
 
 def main():
     ok1 = check_scheduled_tasks()
+    ok3 = check_downtime()
     ok2 = check_live_v7()
     check_paper_monitors()  # informational only, doesn't affect exit code
 
     print(f"\n{'='*78}")
-    if ok1 and ok2:
+    if ok1 and ok2 and ok3:
         print("✅ 全部檢查通過，沒有發現異常。")
         return 0
     else:
