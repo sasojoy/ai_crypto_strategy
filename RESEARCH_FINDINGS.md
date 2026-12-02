@@ -2886,6 +2886,69 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
 
 **結論：** 這一輪把「該不該做」補上了，結果清楚：**趨勢閘門在有大趨勢的年份（2021-22）把基準補回來，在盤整的 2024-25 補不回來**；而 81 條規則的進場時機加分（閘門內仍有 +0.02～+0.06R）不夠覆蓋 2024-25 做多的虧損。純技術分析至此共 35 個事先登記的假設（含本輪 TG 2 個），沒有一個在原始 R 上兩期都站得住。2026 與 54 個新幣仍未讀。
 
+## 第十八輪：短持倉橫截面、市場中性 XR（事先登記 2026-12-03，跑之前 commit）
+
+**Why:** Round 17 showed two things. The rules beat a random entry within the same coin, side and month, by +0.02 to +0.08R. But the base of trading the side at all, which is market direction plus cost, swallowed that gain every time. Trend gates fixed direction only in 2021-23. On 2026-12-03 the user said not to stop until a profitable strategy is found. This round removes direction structurally: **every hour, long a basket of coins and short a basket of the same size; the whole-market move cancels**. Every pure-TA round so far was single-coin and directional, and round "new strategy 3" was weekly (7- and 28-day ranks). **A cross-sectional book with holds of 48 hours or less has never been tested here.** Script: `scripts/prereg_xs_short.py`.
+
+**Setup:**
+- 50 coins, development period 2020-01 to 2025-12, 1H bars.
+- **2026 and the 54 new coins are not read.**
+- At every 1H close, rank the eligible coins by a score. Eligible means at least 720 bars of history and finite beta, residual variance and score. A book is built only when at least 10 coins are eligible.
+- **MOM** is long the top 20% and short the bottom 20%. **REV** is the reverse.
+- Each side carries 0.5 gross, equal weight. Hold H hours as H staggered sub-books, with weight equal to the mean of the last H target vectors.
+- Per-hour P&L = weights × next-bar return − weights × funding over that bar − 0.07% × Σ|weight change|. The cost is the same 0.14% round trip as earlier rounds.
+- Weight drift within a hold is ignored (an approximation, stated here).
+
+**Scores (11, price only, known at the close of bar t):**
+- RET_k: return over the last k hours (k = 4, 24, 72).
+- RES_k: RET_k − β × the market's return over the same k hours. The market is the equal-weight mean log return of all coins; β is a 720-bar rolling regression with at least 360 bars.
+- ZRES_k: RES_k divided by the residual volatility × √k.
+- DIST_n: (close − EMA_n) ÷ ATR14, for n = 20 and 80.
+- In total: 11 scores × {REV, MOM} × H ∈ {4, 24, 48} = **66 strategies**.
+
+**Hypothesis H_XR (one, α = 0.05):**
+- Test series: the daily net return series from 2020-02-01, using the round-8 reality check (5-day circular blocks, 5,000 draws, max t over the 66 strategies).
+- **Pass** requires all of the following:
+  - adjusted p < 0.05;
+  - net annualized > 0 in both 2020-23 and 2024-25 for the 50-coin book;
+  - **the same rule run separately on the 15-coin and the 35-coin books** (at least 5 eligible coins) is also > 0 in both periods. That makes six cells, all of which must be positive.
+
+**Secondary (registered in advance, no verdict):**
+- gross return before cost (price only) and its t, which measures how much information the score carries;
+- turnover, cost and funding per day;
+- β of the daily net series to the equal-weight market (it should be near 0);
+- net return by year;
+- breakeven cost per side.
+
+**Self-checks before freezing (no real result used):**
+- Perturb all prices after a given bar: scores up to that bar are unchanged.
+- Targets are dollar neutral with gross 1.
+- Rankings match brute force on 50 random hours.
+- The vectorized book and P&L match a plain loop exactly over 500 hours.
+- No coin is held without a next-bar return.
+
+**Calibration:**
+- Circularly shift the whole score panel in time by a random 25–75% of its length. This keeps score autocorrelation, turnover and the cross-section, but breaks the link to future returns.
+- 19 runs, each reported both with the registered cost and with cost 0. The cost-0 runs check the test's size.
+- Results:
+  - **At the registered cost: all 19 runs FAIL.** Critical t was 2.82–3.06. The highest t across all runs was −0.04; the mean of each run's highest t was −1.21. No run had any strategy with adjusted p < 0.05, and none had a strategy with all six cells positive.
+  - **At cost 0** (this checks the test's size): **1 of 19 runs had a false pass (5.3%)**, consistent with the nominal 5%. It was seed 9, where the 4-hour score (RES4 MOM H4) had t 3.90 against a threshold of 2.88. The highest t averaged 1.93. Strategies with all six cells positive averaged 2.6 per run, at most 20.
+  - **So "six cells positive" alone means nothing at cost 0; significance is what decides. Once cost is included, the shifted signals all lose 16–240% a year, so passing means the gross spread really exceeds the cost.**
+
+
+**Not done:**
+- No sweep or post-hoc change of the 20% quantile, the 720-bar beta, the lookbacks or the holds.
+- No picking the best strategy from the results and re-testing it.
+- **Only a passing strategy gets 2026 + the 54 new coins**, in a separate registration. A FAIL closes the round.
+
+**Prior expectations:**
+- H4 turns over about 9 times a day, roughly 230% a year in cost, so it is all but certain to fail.
+- H48 costs about 16% a year, so it needs a gross cross-sectional spread above that.
+- The literature says the short-term direction in crypto is reversal. But the 7-day momentum in this project worked in 2024-25 and collapsed in 2026 (XS7), so the direction itself switches.
+- I put the chance of passing at about 15%. If something passes, it is most likely REV on RES or ZRES at H24–48.
+
+**Freeze:** `scripts/prereg_xs_short.py` SHA-256 `7407265E1FF8636EDD9EC0CB08342C4DFBE5488ED743E26F091D61BA6DF35044` (2026-12-02 23:59 UTC). Committed together with this section; then run once for real.
+
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
 - 回測/驗證腳本：`scripts/oos_backtest.py`、`scripts/walk_forward_backtest.py`、`scripts/walk_forward_funding.py`、`scripts/dev_daily_trend.py`、`scripts/dev_pairs_meanreversion.py`、`scripts/dev_feature_ablation.py`、`scripts/dev_orderflow.py`
