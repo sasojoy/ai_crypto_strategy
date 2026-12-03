@@ -3114,6 +3114,18 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
 
 **凍結：** `scripts/prereg_cb_premium.py` SHA-256 `2245C2769FC9138EB648665FE18E442D80B728DE11760365A942A4D4A5960366`（2026-12-03 00:24 UTC），與本節一起 commit，之後正式跑一次。
 
+**結果（2026-12-03，登記 commit `6addfbf` 之後只跑一次）：未通過，結案。**
+
+| | 門檻 t | 最高 t | 校正後 p<0.05 | 兩期都 >0（校準：平均 7.6、最多 13） | 判定 |
+|---|---|---|---|---|---|
+| H_CP（48 個策略） | 2.96 | 1.83（CHG thr2 BTC H48 FOLLOW，+7.4%／年，只有 5% 的時間持倉） | 0 | 15 | **未通過** |
+
+- **方向和假說一致，但不顯著。** 前 12 名全部是 FOLLOW（美元溢價高就做多）。最有意思的是 LVL thr1 FOLLOW：BTC 毛利逐年 −16／−10／+41／+39／+94／+14%（2020～2025），ETH −15／−0／+58／+22／+144／+16%。**2022 年以後六年中四年明顯為正，但 2020-21 為負，而且 2024 年一年就佔了大部分。** t 只有 1.4～1.7。
+- 兩期都 >0 的策略有 15 個，略多於校準的最大值 13，算是弱訊號，不構成通過。
+- CHG（溢價變化）沒有一致的方向。
+- 溢價本身：中位數 +2.0 bp，5%／95% 分位 −11／+15 bp，資料完整率 99.9%。
+- 依登記，未通過就不動 2026。**記為觀察：** 若之後能取得真正的 Coinbase 歷史資料（目前網路被擋），「LVL FOLLOW」是值得用 Coinbase 重新登記的版本，但必須當成新假設，在開發區重新檢定。
+
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
 - 回測/驗證腳本：`scripts/oos_backtest.py`、`scripts/walk_forward_backtest.py`、`scripts/walk_forward_funding.py`、`scripts/dev_daily_trend.py`、`scripts/dev_pairs_meanreversion.py`、`scripts/dev_feature_ablation.py`、`scripts/dev_orderflow.py`
