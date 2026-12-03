@@ -2949,6 +2949,31 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
 
 **Freeze:** `scripts/prereg_xs_short.py` SHA-256 `7407265E1FF8636EDD9EC0CB08342C4DFBE5488ED743E26F091D61BA6DF35044` (2026-12-02 23:59 UTC). Committed together with this section; then run once for real.
 
+**Result (2026-12-03, run once after the registration commit `e3ca6d7`): FAIL after cost. But the before-cost spread is the strongest market-neutral evidence of this research so far: short-term cross-sectional momentum, now decayed to below cost.**
+
+| | Critical t | Highest t | Adjusted p < 0.05 | All six cells positive | Verdict |
+|---|---|---|---|---|---|
+| H_XR at registered cost | 2.87 | 2.30 (DIST80 MOM H48, +21.6%/yr, Sharpe ≈ 0.8) | 0 | 0 | **FAIL** |
+| Same test at cost 0 (calibration: 1 of 19 runs had a false pass) | 2.86 | 5.07 | 15 | 8 (6 pass) | Explanatory only |
+
+- **The direction is momentum, not reversal (my prior expectation was wrong).** The coins that rose the most, or sit furthest above their EMA, keep outperforming over the next 24–48 hours. All 15 significant strategies are MOM. Strongest scores: DIST80 (H24 gross +48.8%/yr, t 4.7), DIST20 (H24 t 5.0), and the 72-hour residual (ZRES72 / RES72, t 3.3–3.5). The 4-hour lookback at H4 points to reversal (gross −17 to −25%/yr), but its turnover runs 9 times a day.
+- **The cost is the floor for a 48-hour hold.** Turnover at H48 is 0.63–0.78 per day, about 16–20% a year. At H24 it is 23–40% a year. The best breakeven cost per side is 15 bp (DIST80 H48), against 7 bp actually paid.
+- **Year by year (post-hoc diagnostic, not a test; before cost, after funding, %/yr):**
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | Cost per year |
+|---|---|---|---|---|---|---|---|
+| DIST80 H48 | +70 | +102 | +8 | +12 | +36 | +4 | 16.7 |
+| DIST80 H24 | +96 | +143 | +15 | +15 | +38 | +1 | 27.1 |
+| RES72 H48 | +79 | +90 | −8 | +15 | +25 | +11 | 16.1 |
+
+- Most of the spread comes from the 2020-21 mania. From 2022 on it is about +5 to +35%/yr, at or below cost, and in 2025 it is +1 to +11%. The direction matches the weekly XS7 (7-day momentum, which collapsed in 2026), and so does the pattern of decay. **This round did not read 2026, but XS7's 2026 crash makes further decay of the same mechanism likely.**
+- The daily net β to the equal-weight market is between −0.04 and +0.01, so the book really is market-neutral.
+
+**Conclusion:**
+- What sank rounds 15–17 was direction. With direction removed, the rule this round runs into is: **the cross-sectional information exists (before-cost t 5) but is concentrated in the mania years, and in recent years it is below the cost floor of a 48-hour hold.**
+- **Ways to raise the spread per unit of cost** (sharper selection, maker execution) would be new hypotheses tuned on this same data after seeing the result. With 2025's before-cost return near zero, I am not pursuing them.
+- 2026 and the 54 new coins were not read. Pure TA now stands at 36 pre-registered hypotheses.
+
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
 - 回測/驗證腳本：`scripts/oos_backtest.py`、`scripts/walk_forward_backtest.py`、`scripts/walk_forward_funding.py`、`scripts/dev_daily_trend.py`、`scripts/dev_pairs_meanreversion.py`、`scripts/dev_feature_ablation.py`、`scripts/dev_orderflow.py`
