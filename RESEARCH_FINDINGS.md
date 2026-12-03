@@ -3212,6 +3212,46 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
   - **Cross-sectional and single-coin tests must hold on both the 50 coins and the 54 new coins** (the 50+54=104 coins are still all survivors, but they no longer all come from "chosen for success").
   - A point-in-time universe (picking the top-N by trailing trading volume at each moment) is a further improvement. A complete fix would need data for delisted coins, which is not currently on hand.
 
+## 第二十二輪：做空側在兩個幣池重測 SH（事先登記 2026-12-03，跑之前 commit）
+
+**緣由：** 第二十一輪發現 50 個開發區幣是「2026-09-30 成交量最大」的幣，也就是事後挑出來的贏家。對這些幣做空，結果一定比實際差，所以到目前為止所有做空側的結果都被往下拉了。第十七輪最接近的也是 4H 做空。這一輪把凍結的 81 條規則庫的**做空側**放回 4H，看**原始 R**（不看超額），而且**在 50 幣與 54 新幣兩個幣池都要成立**。腳本 `scripts/prereg_short_both.py`。
+
+**設定：**
+- 開發區日期 2020-01～2025-12。
+- 50 個開發區幣，加上 54 個新幣（只讀 2026 以前的列）。新幣的 4H K 棒用與凍結程式相同的方法組成，自我檢查在 BTC 上與凍結程式相同。
+- 序列：81 條規則＋**ALLBAR**（閘門允許的每一根都做空）× 出場 A／B／C（4H：2/4/12、2/2/6、3/0/3 根，持倉都 ≤48 小時）× 閘門 NONE／B30／C30B30（第十七輪的定義）＝**738 條做空序列**。
+- 訊號 K 棒收盤進場、成本 0.14%、付資金費率；同一系統同一幣一次一筆，每筆 1R（凍結的交易核心 `T.run_system`）。
+
+**假設 H_SH（一個，α＝0.05）：**
+- 第八輪 reality check：104 個幣每日原始 R 加總（以進場日記帳），5 日循環區塊、5,000 次。只取兩個幣池各至少 300 筆的序列，取最大 t。
+- **通過＝** 校正後 p<0.05，且下列四格每筆原始 R 都 >0：
+  - 50 幣：2020-23、2024-25；
+  - 54 幣：2020-23、2024-25。
+
+**次要分析（不判定）：**
+- ALLBAR 在各閘門、各幣池的每筆原始 R（閘門本身值多少）。
+- 做多側 ALLBAR 作為對照。
+- t 最高的 5 條序列逐年的每筆原始 R。
+
+**校準：** 第十七輪的方法：每條規則的訊號換成同頻率的隨機 K 棒，每個閘門在時間上平移 25～75%，19 次。
+- ALLBAR 沒有訊號可以打亂，在 NONE 閘門下與正式結果相同。所以 **ALLBAR｜NONE 不能靠校準判斷是否誤報**：它就是「一直做空」的方向本身。
+- 結果：**19 次全部未通過**。門檻 t 3.68～3.79，最高 t 2.66（平均約 2.0）。四格全正的序列平均 10.5 條（7～14 條）。**所以「四格全正」本身不代表什麼，要看顯著性。**
+
+**不做的事：**
+- 不掃閘門天數與出場參數。
+- 不挑選後重測。
+- 通過者才動 2026，而且要另行登記。
+- **2026 已知是下跌市場（BTC 由約 114k 跌到約 60k），做空策略在 2026 上的結果有一部分是可預期的**；若通過，2026 檢定要同時看「相對閘門內每根都做空的超額」，不能只看原始 R。
+- 未通過就結案。
+
+**事前預期：**
+- 新幣的做空應該明顯比 50 幣好（它們是沒變大的那一批）。
+- 2020-23 有 2020-21 的狂熱期，閘門會擋掉大部分做空；2022 年做空大賺。
+- 最可能卡住的是 50 幣的 2020-23。
+- 我估通過機率約 25%。
+
+**凍結：** `scripts/prereg_short_both.py` SHA-256 `9A4E8B75E88F2D66632068A81A190B4430A25DCDC9A56C91A3665F78E68DE333`（2026-12-03 00:45 UTC），與本節一起 commit，之後正式跑一次。
+
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
 - 回測/驗證腳本：`scripts/oos_backtest.py`、`scripts/walk_forward_backtest.py`、`scripts/walk_forward_funding.py`、`scripts/dev_daily_trend.py`、`scripts/dev_pairs_meanreversion.py`、`scripts/dev_feature_ablation.py`、`scripts/dev_orderflow.py`
