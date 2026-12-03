@@ -3179,6 +3179,39 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
 
 **凍結：** `scripts/prereg_xs_chars.py` SHA-256 `EA337749F136FDE67F365A58216CD4E3AE9FEC011BD2961BBE9E6B55C543BF9C`（2026-12-03 00:33 UTC），與本節一起 commit，之後正式跑一次。
 
+**Result (2026-12-03, run once after the registration commit `f97c89a`): FAIL. Every factor has the opposite sign in the two coin pools.**
+
+| | Critical t | Best t | Adjusted p<0.05 | All four cells positive | Verdict |
+|---|---|---|---|---|---|
+| H_XC (20 strategies) | 2.63 | 2.69 (IVOL72 HIGH H48, p=0.043) | 1 | 0 | **FAIL** |
+
+- IVOL72 HIGH H48 is significant on the 50 coins (+29.9 / +31.7%/yr net) but loses on the 54 new coins (−13.3 / −19.5%/yr), so it fails the four-cell condition.
+- **For all five characteristics, gross returns before cost have opposite signs in the two pools.** Taking HIGH H48:
+
+| Gross return %/yr | VSHOCK | MAX24 | MAX72 | IVOL72 | SKEW72 |
+|---|---|---|---|---|---|
+| 50 coins | +25.6 (t 2.7) | +33.7 (t 3.3) | +28.9 (t 2.6) | +35.7 (t 3.2) | +13.5 (t 1.7) |
+| 54 new coins | +2.5 (t 0.2) | −11.7 (t −1.2) | −9.1 (t −0.8) | −13.5 (t −1.2) | −7.7 (t −0.9) |
+
+- For the new coins, year by year: 2020 is positive for every characteristic, and 2022–2025 is almost all negative (MAX72 −25 / −33 / −21 / −22%/yr).
+
+### Important correction: the 50 coins carry a "chosen for future success" selection bias
+
+- **How the two pools were chosen** (`scripts/fetch_4h_universe.py`, `scripts/fetch_round11.py`):
+  - **The 50 coins** (5 original + 10 majors + 35 coins) are **the top coins by 24-hour trading volume as of 2026-09-30**. Coins chosen by being "big today" are the coins that succeeded between 2020 and 2026.
+  - **The 54 new coins** are every perpetual listed by 2022 that is still trading but not among the 50 — the coins that **did not** become big.
+  - Neither pool includes delisted coins.
+- **What this means:**
+  - Within the 50 coins, cross-sectional factors that favor high volatility, big spikes or momentum (the MOM of rounds 18-19, the HIGH of this round) are inflated by the selection. "The high-volatility coins that later became the biggest" are by definition the winners.
+  - The same factors on the 54 new coins are zero or reversed. **This explains why round 19 passed on the 50 coins but its regression intercept on the new coins over the same dates was −21%/yr, and why every characteristic flips sign in this round.**
+- **Impact on earlier conclusions:**
+  - Single-coin directional results (rounds 8–17): the selection makes longs on the 50 coins look **better** than reality and shorts look **worse**. Those rounds already found that longs lost money, so the conclusion holds and if anything is stronger. But "shorts slightly better / 4H short closest" (round 17) may be **understated**.
+  - Cross-sectional results (XS7, rounds 18–21): any result that favors strong or high-volatility coins is unreliable on the 50 coins.
+  - K1 (long low-funding coins, short high-funding coins): it passed on the 35 coins, which are also among the 50, so the bias applies there too. Its 2026 out-of-sample record (+18.5%) is not affected.
+- **New rules, from round 22 on:**
+  - **Cross-sectional and single-coin tests must hold on both the 50 coins and the 54 new coins** (the 50+54=104 coins are still all survivors, but they no longer all come from "chosen for success").
+  - A point-in-time universe (picking the top-N by trailing trading volume at each moment) is a further improvement. A complete fix would need data for delisted coins, which is not currently on hand.
+
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
 - 回測/驗證腳本：`scripts/oos_backtest.py`、`scripts/walk_forward_backtest.py`、`scripts/walk_forward_funding.py`、`scripts/dev_daily_trend.py`、`scripts/dev_pairs_meanreversion.py`、`scripts/dev_feature_ablation.py`、`scripts/dev_orderflow.py`
