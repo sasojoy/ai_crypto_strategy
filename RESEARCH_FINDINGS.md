@@ -2888,91 +2888,128 @@ P4 指出 K1 的尾部是整籃因子反轉，只能在總曝險層處理。腳�
 
 ## 第十八輪：短持倉橫截面、市場中性 XR（事先登記 2026-12-03，跑之前 commit）
 
-**Why:** Round 17 showed two things. The rules beat a random entry within the same coin, side and month, by +0.02 to +0.08R. But the base of trading the side at all, which is market direction plus cost, swallowed that gain every time. Trend gates fixed direction only in 2021-23. On 2026-12-03 the user said not to stop until a profitable strategy is found. This round removes direction structurally: **every hour, long a basket of coins and short a basket of the same size; the whole-market move cancels**. Every pure-TA round so far was single-coin and directional, and round "new strategy 3" was weekly (7- and 28-day ranks). **A cross-sectional book with holds of 48 hours or less has never been tested here.** Script: `scripts/prereg_xs_short.py`.
+**緣由：** 第十七輪確認了兩件事。第一，規則比同幣、同方向、同月份隨便進場多賺 +0.02～+0.08R。第二，這點加分每次都被「做這一邊」本身的基準（市場方向＋成本）吃掉；趨勢閘門只在 2021-23 補得回方向。使用者 2026-12-03 指示：「沒找出能賺錢的策略前都不要停」。這一輪從結構上拿掉方向：**每小時做多一籃幣、同時做空等額的另一籃，整體市場的漲跌互相抵消**。到目前為止的純技術分析都是單幣、有方向的；「新策略3」是週頻（7／28 天排名）。**持倉 48 小時以內的橫截面組合在這個研究裡從沒測過。** 腳本 `scripts/prereg_xs_short.py`。
 
-**Setup:**
-- 50 coins, development period 2020-01 to 2025-12, 1H bars.
-- **2026 and the 54 new coins are not read.**
-- At every 1H close, rank the eligible coins by a score. Eligible means at least 720 bars of history and finite beta, residual variance and score. A book is built only when at least 10 coins are eligible.
-- **MOM** is long the top 20% and short the bottom 20%. **REV** is the reverse.
-- Each side carries 0.5 gross, equal weight. Hold H hours as H staggered sub-books, with weight equal to the mean of the last H target vectors.
-- Per-hour P&L = weights × next-bar return − weights × funding over that bar − 0.07% × Σ|weight change|. The cost is the same 0.14% round trip as earlier rounds.
-- Weight drift within a hold is ignored (an approximation, stated here).
+**設定：**
+- 50 幣、開發區 2020-01～2025-12、1H K 棒。**不讀 2026、不讀 54 個新幣。**
+- 每根 1H 收盤，依分數為合格的幣排名。合格＝至少 720 根歷史，且 β、殘差變異、分數都有值；合格幣至少 10 個才建倉。
+- **MOM**＝做多前 20%、做空後 20%；**REV** 反過來。
+- 每邊總曝險 0.5，等權。持有 H 小時，用 H 個錯開的子組合實作（權重＝最近 H 個目標向量的平均）。
+- 每小時損益＝權重×下一根報酬 − 權重×該根的資金費率 − 0.07%×Σ|權重變動|，成本與前幾輪相同（來回 0.14%）。
+- 持有期間權重隨價格的漂移忽略不計（近似，在此說明）。
 
-**Scores (11, price only, known at the close of bar t):**
-- RET_k: return over the last k hours (k = 4, 24, 72).
-- RES_k: RET_k − β × the market's return over the same k hours. The market is the equal-weight mean log return of all coins; β is a 720-bar rolling regression with at least 360 bars.
-- ZRES_k: RES_k divided by the residual volatility × √k.
-- DIST_n: (close − EMA_n) ÷ ATR14, for n = 20 and 80.
-- In total: 11 scores × {REV, MOM} × H ∈ {4, 24, 48} = **66 strategies**.
+**分數（11 種，純價格，第 t 根收盤時已知）：**
+- RET_k：過去 k 小時報酬（k＝4、24、72）。
+- RES_k：RET_k − β×同期市場報酬。市場＝全部幣對數報酬的等權平均；β＝720 根滾動迴歸（至少 360 根）。
+- ZRES_k：RES_k ÷（殘差波動×√k）。
+- DIST_n：（收盤 − EMA_n）÷ ATR14，n＝20、80。
+- 合計 11 種分數 × {REV、MOM} × H∈{4、24、48}＝**66 個策略**。
 
-**Hypothesis H_XR (one, α = 0.05):**
-- Test series: the daily net return series from 2020-02-01, using the round-8 reality check (5-day circular blocks, 5,000 draws, max t over the 66 strategies).
-- **Pass** requires all of the following:
-  - adjusted p < 0.05;
-  - net annualized > 0 in both 2020-23 and 2024-25 for the 50-coin book;
-  - **the same rule run separately on the 15-coin and the 35-coin books** (at least 5 eligible coins) is also > 0 in both periods. That makes six cells, all of which must be positive.
+**假設 H_XR（一個，α＝0.05）：**
+- 檢定序列：2020-02-01 起的每日淨報酬，用第八輪的 reality check（5 日循環區塊、5,000 次、66 個策略取最大 t）。
+- **通過**需同時滿足：
+  - 校正後 p<0.05；
+  - 50 幣組合在 2020-23 與 2024-25 的年化淨報酬都 >0；
+  - **同一規則分別只用 15 幣、只用 35 幣跑**（合格幣至少 5 個），兩期也都 >0。共六格，全部要為正。
 
-**Secondary (registered in advance, no verdict):**
-- gross return before cost (price only) and its t, which measures how much information the score carries;
-- turnover, cost and funding per day;
-- β of the daily net series to the equal-weight market (it should be near 0);
-- net return by year;
-- breakeven cost per side.
+**次要分析（事先登記，不判定）：**
+- 扣成本前的毛報酬（純價格）與其 t 值，用來衡量分數帶多少資訊；
+- 每日換手、成本、資金費率；
+- 每日淨報酬對等權市場的 β（應接近 0）；
+- 逐年淨報酬；
+- 每邊損益兩平成本。
 
-**Self-checks before freezing (no real result used):**
-- Perturb all prices after a given bar: scores up to that bar are unchanged.
-- Targets are dollar neutral with gross 1.
-- Rankings match brute force on 50 random hours.
-- The vectorized book and P&L match a plain loop exactly over 500 hours.
-- No coin is held without a next-bar return.
+**凍結前的自我檢查（沒用到任何真實結果）：**
+- 把某根之後的價格全部擾動，該根以前的分數完全不變。
+- 目標權重多空等額、總曝險 1。
+- 隨機 50 個小時的排名與暴力法相同。
+- 向量化的組合與損益，在 500 個小時上與逐筆迴圈完全相同。
+- 沒有任何幣在缺下一根報酬時仍持有。
 
-**Calibration:**
-- Circularly shift the whole score panel in time by a random 25–75% of its length. This keeps score autocorrelation, turnover and the cross-section, but breaks the link to future returns.
-- 19 runs, each reported both with the registered cost and with cost 0. The cost-0 runs check the test's size.
-- Results:
-  - **At the registered cost: all 19 runs FAIL.** Critical t was 2.82–3.06. The highest t across all runs was −0.04; the mean of each run's highest t was −1.21. No run had any strategy with adjusted p < 0.05, and none had a strategy with all six cells positive.
-  - **At cost 0** (this checks the test's size): **1 of 19 runs had a false pass (5.3%)**, consistent with the nominal 5%. It was seed 9, where the 4-hour score (RES4 MOM H4) had t 3.90 against a threshold of 2.88. The highest t averaged 1.93. Strategies with all six cells positive averaged 2.6 per run, at most 20.
-  - **So "six cells positive" alone means nothing at cost 0; significance is what decides. Once cost is included, the shifted signals all lose 16–240% a year, so passing means the gross spread really exceeds the cost.**
+**校準：**
+- 把整個分數面板在時間上循環平移隨機 25～75% 的長度：保留分數的自相關、換手與橫截面結構，但切斷與未來報酬的關係。
+- 跑 19 次，每次同時報告登記成本與零成本；零成本那組用來檢查檢定的大小（偽陽性率）。
+- 結果：
+  - **登記成本下 19 次全部未通過。** 門檻 t 為 2.82～3.06；所有次數中最高的 t 是 −0.04，各次最高 t 的平均 −1.21。沒有任何一次出現校正後 p<0.05 的策略，也沒有任何策略六格全正。
+  - **零成本**（檢查檢定大小）：**19 次中 1 次誤報通過（5.3%）**，與名目的 5% 一致。是 seed 9 的 4 小時分數（RES4 MOM H4），t 3.90，門檻 2.88。最高 t 平均 1.93；六格全正的策略平均每次 2.6 個、最多 20 個。
+  - **所以在零成本下「六格全正」本身不代表什麼，決定的是顯著性。加上成本後，平移過的訊號一年虧 16～240%，所以通過就代表毛利差確實大於成本。**
 
+**不做的事：**
+- 20% 分位、720 根的 β、回看長度、持有期都不掃、不事後改。
+- 不從結果中挑最好的策略再重測。
+- **只有通過者才動 2026＋54 個新幣**（另行登記）。未通過就結案。
 
-**Not done:**
-- No sweep or post-hoc change of the 20% quantile, the 720-bar beta, the lookbacks or the holds.
-- No picking the best strategy from the results and re-testing it.
-- **Only a passing strategy gets 2026 + the 54 new coins**, in a separate registration. A FAIL closes the round.
+**事前預期：**
+- H4 每天換手約 9 次，成本一年約 230%，幾乎必定不過。
+- H48 成本一年約 16%，需要橫截面毛利差高於這個數字。
+- 文獻說加密貨幣短期是反轉；但這個專案的 7 天動能在 2024-25 有效、2026 崩盤（XS7），方向本身會切換。
+- 我估通過機率約 15%；若有通過的，最可能是 RES 或 ZRES 的 REV、H24～48。
 
-**Prior expectations:**
-- H4 turns over about 9 times a day, roughly 230% a year in cost, so it is all but certain to fail.
-- H48 costs about 16% a year, so it needs a gross cross-sectional spread above that.
-- The literature says the short-term direction in crypto is reversal. But the 7-day momentum in this project worked in 2024-25 and collapsed in 2026 (XS7), so the direction itself switches.
-- I put the chance of passing at about 15%. If something passes, it is most likely REV on RES or ZRES at H24–48.
+**凍結：** `scripts/prereg_xs_short.py` SHA-256 `7407265E1FF8636EDD9EC0CB08342C4DFBE5488ED743E26F091D61BA6DF35044`（2026-12-02 23:59 UTC），與本節一起 commit，之後正式跑一次。
 
-**Freeze:** `scripts/prereg_xs_short.py` SHA-256 `7407265E1FF8636EDD9EC0CB08342C4DFBE5488ED743E26F091D61BA6DF35044` (2026-12-02 23:59 UTC). Committed together with this section; then run once for real.
+**結果（2026-12-03，登記 commit `e3ca6d7` 之後只跑一次）：扣成本後未通過。但扣成本前的利差是這個研究到目前為止最強的市場中性證據——短期橫截面動能，現在已衰退到成本以下。**
 
-**Result (2026-12-03, run once after the registration commit `e3ca6d7`): FAIL after cost. But the before-cost spread is the strongest market-neutral evidence of this research so far: short-term cross-sectional momentum, now decayed to below cost.**
-
-| | Critical t | Highest t | Adjusted p < 0.05 | All six cells positive | Verdict |
+| | 門檻 t | 最高 t | 校正後 p<0.05 | 六格全正 | 判定 |
 |---|---|---|---|---|---|
-| H_XR at registered cost | 2.87 | 2.30 (DIST80 MOM H48, +21.6%/yr, Sharpe ≈ 0.8) | 0 | 0 | **FAIL** |
-| Same test at cost 0 (calibration: 1 of 19 runs had a false pass) | 2.86 | 5.07 | 15 | 8 (6 pass) | Explanatory only |
+| H_XR（登記成本） | 2.87 | 2.30（DIST80 MOM H48，年化 +21.6%，Sharpe 約 0.8） | 0 | 0 | **未通過** |
+| 同一檢定、零成本（校準：19 次中 1 次誤報） | 2.86 | 5.07 | 15 | 8（6 個通過） | 只作解釋 |
 
-- **The direction is momentum, not reversal (my prior expectation was wrong).** The coins that rose the most, or sit furthest above their EMA, keep outperforming over the next 24–48 hours. All 15 significant strategies are MOM. Strongest scores: DIST80 (H24 gross +48.8%/yr, t 4.7), DIST20 (H24 t 5.0), and the 72-hour residual (ZRES72 / RES72, t 3.3–3.5). The 4-hour lookback at H4 points to reversal (gross −17 to −25%/yr), but its turnover runs 9 times a day.
-- **The cost is the floor for a 48-hour hold.** Turnover at H48 is 0.63–0.78 per day, about 16–20% a year. At H24 it is 23–40% a year. The best breakeven cost per side is 15 bp (DIST80 H48), against 7 bp actually paid.
-- **Year by year (post-hoc diagnostic, not a test; before cost, after funding, %/yr):**
+- **方向是動能，不是反轉（我的事前預期錯了）。** 漲最多、或離 EMA 最遠的幣，接下來 24～48 小時繼續跑贏。15 個顯著的策略全是 MOM。最強的分數：DIST80（H24 毛利 +48.8%／年、t 4.7）、DIST20（H24 t 5.0）、72 小時殘差（ZRES72／RES72，t 3.3～3.5）。4 小時回看、H4 持有則指向反轉（毛利 −17～−25%／年），但每天換手 9 次。
+- **成本是 48 小時持倉的地板。** H48 每天換手 0.63～0.78，成本約 16～20%／年；H24 是 23～40%／年。最好的每邊兩平成本是 15 bp（DIST80 H48），實際付 7 bp。
+- **逐年（事後診斷，不是檢定；扣成本前、扣資金費率後，%／年）：**
 
-| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | Cost per year |
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 每年成本 |
 |---|---|---|---|---|---|---|---|
 | DIST80 H48 | +70 | +102 | +8 | +12 | +36 | +4 | 16.7 |
 | DIST80 H24 | +96 | +143 | +15 | +15 | +38 | +1 | 27.1 |
 | RES72 H48 | +79 | +90 | −8 | +15 | +25 | +11 | 16.1 |
 
-- Most of the spread comes from the 2020-21 mania. From 2022 on it is about +5 to +35%/yr, at or below cost, and in 2025 it is +1 to +11%. The direction matches the weekly XS7 (7-day momentum, which collapsed in 2026), and so does the pattern of decay. **This round did not read 2026, but XS7's 2026 crash makes further decay of the same mechanism likely.**
-- The daily net β to the equal-weight market is between −0.04 and +0.01, so the book really is market-neutral.
+- 利差大部分來自 2020-21 的狂熱期；2022 之後約 +5～+35%／年，等於或低於成本；2025 只剩 +1～+11%。方向與週頻的 XS7（7 天動能，2026 崩盤）相同，衰退的型態也相同。**這一輪沒讀 2026，但 XS7 的 2026 崩盤讓同一機制繼續衰退的可能性很高。**
+- 每日淨報酬對等權市場的 β 在 −0.04～+0.01，組合確實是市場中性。
 
-**Conclusion:**
-- What sank rounds 15–17 was direction. With direction removed, the rule this round runs into is: **the cross-sectional information exists (before-cost t 5) but is concentrated in the mania years, and in recent years it is below the cost floor of a 48-hour hold.**
-- **Ways to raise the spread per unit of cost** (sharper selection, maker execution) would be new hypotheses tuned on this same data after seeing the result. With 2025's before-cost return near zero, I am not pursuing them.
-- 2026 and the 54 new coins were not read. Pure TA now stands at 36 pre-registered hypotheses.
+**結論：**
+- 第十五～十七輪輸在方向；拿掉方向之後，這一輪碰到的是：**橫截面資訊存在（扣成本前 t 5），但集中在狂熱年份，近年低於 48 小時持倉的成本地板。**
+- **提高每單位成本利差的做法**（更集中的挑選、掛單執行）會是看過結果後、在同一份資料上調出來的新假設；2025 年扣成本前已接近零，不往這個方向走。
+- 2026 與 54 個新幣沒有讀。純技術分析至此共 36 個事先登記的假設。
+
+## 第十九輪：只在熱市場做橫截面動能 XG（事先登記 2026-12-03，跑之前 commit）
+
+**緣由：** 第十八輪找到很強的短期橫截面動能（扣成本前 t 5），但利差集中在熱市場（2020-21、2024）。同樣的型態在 P6 S1、T3、第十七輪都出現過：短線順勢只在熱市場有優勢。這一輪讓第十八輪的 MOM 組合只在「熱市場」閘門打開時交易，其餘時間空手。腳本 `scripts/prereg_xs_gated.py`；組合、分數、成本、檢定核心都從凍結的第十八輪腳本原封不動匯入。
+
+**先講清楚的污染：** 登記這一輪之前，我已經看過第十八輪的逐年結果。GF 閘門在 2020～2025 打開的天數是 178／288／12／67／195／10（只用狀態本身計算，沒有讀任何報酬），與 XR 賺錢的年份重疊。**所以這一輪在開發區通過是預料中的事，本身不算數，只是進入乾淨資料的門票。** 若通過，另行登記，在 54 個新幣＋2026 上檢定一次，以沒見過的日期或迴歸截距判定（第十三輪的做法）。
+
+**設定：**
+- 只做 MOM。
+- 只用 H24、H48（H4 被成本主導，拿掉）。
+- 11 種分數全用。
+- **兩種閘門** × 22＝**44 個策略**。
+- 閘門只擋新的目標（目標×開關）；已建立的子組合在 H 小時內自然到期，不強制平倉。
+- **GF 資金費率閘門**：第八輪的定義（2026-11-25 訂）。BTC 過去 30 天平均每日資金費率×365 >10%，取前一個 UTC 日的值；只用開發區的費率檔。
+- **GP 純價格閘門**：50 幣等權指數過去 720 小時的對數報酬加總 >0。
+- 閘門打開的小時比例：GF 0.34、GP 0.48。
+
+**假設 H_XG（一個，α＝0.05）：**
+- 第八輪 reality check，檢定每日淨報酬序列；空手的日子算 0。
+- 通過＝校正後 p<0.05，且 50 幣、15 幣、35 幣三個組合在 2020-23 與 2024-25 的淨報酬都 >0（六格）。
+
+**次要分析（事先登記，不判定）：** 各閘門在打開日的年化淨報酬、毛利、成本、逐年淨報酬。
+
+**自我檢查：**
+- 改動未來價格，價格閘門不變。
+- 資金費率閘門在三個時點與手算結果相同。
+- 閘門全開時與第十八輪完全相同。
+- 閘門關閉後超過 48 小時，不再持有任何部位。
+
+**校準：** 與第十八輪相同，平移分數面板、閘門不平移；19 次，登記成本與零成本各報告一次。結果：**登記成本下 19 次全部未通過**（門檻 t 2.65～2.88；最高 t 0.94、平均 −0.64；六格全正的策略平均 0.2 個、最多 4 個）。**零成本下 19 次也全部未通過**（最高 t 2.60、平均 1.18；六格全正平均 2.4 個、最多 29 個）。所以「六格全正」在這一輪同樣不代表什麼，要看顯著性。
+
+**不做的事：**
+- 10% 門檻與 720 小時都不掃。
+- 不在看完結果後挑最好的閘門或分數。
+- 未通過就結案。
+
+**事前預期：** 開發區通過機率約 40%。偏高是因為污染，真正算數的是乾淨資料的檢定。**主要風險：** 2024-25 期間 GF 閘門主要在 2024 打開（195 天），2025 只有 10 天；就算通過，2024-25 那一半大部分只靠一年。
+
+**凍結：** `scripts/prereg_xs_gated.py` SHA-256 `05EC7CF4EBA22A956AB9FF15A542A83C708EE8A426F7F0778376EE9C6C3F1991`（2026-12-03 00:13 UTC），與本節一起 commit，之後正式跑一次。
 
 ## 附錄：本次研究產出的檔案（皆未加入 git 追蹤，可視需要保留或刪除）
 
