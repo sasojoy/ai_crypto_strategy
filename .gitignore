@@ -20,3 +20,7 @@ ENV/
 data/backtest_cache/
 paper_trading/state/
 live_trading/state/
+
+# Machine-migration artifacts (MIGRATION.md): state snapshots and exported task XML
+state_migration_*.zip
+migration_tasks/
