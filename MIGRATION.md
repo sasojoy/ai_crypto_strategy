@@ -11,8 +11,12 @@
 | 程式碼 | `git clone`，切到 `paper-trading-monitors` 分支 | 不要整個資料夾複製 |
 | `.env`（金鑰） | 手動複製（USB 隨身碟、自己的雲端硬碟） | **絕不 commit、不貼到聊天或 email**。欄位見 `.env.example` |
 | 狀態資料夾 `live_trading/state`、`paper_trading/state`、`data/forward` | `scripts/migration/migrate_state.py` 打包成 zip，**內容原封不動** | 這三個資料夾就是全部的交易紀錄、部位、冷卻時間、前瞻追蹤資料，都不在 git 裡 |
+| `scripts/` 底下沒進 git 的檔案（研究 CSV 等） | 同一個 zip，`pack` 會自動把 git 沒追蹤的檔案一起帶走 | 已 commit 的程式由 git clone 帶過去 |
+| 還沒 commit／push 的程式修改 | 在舊電腦 commit 並 push（見 A0） | zip 不帶程式碼修改，避免蓋掉新電腦的乾淨版本 |
 | 排程工作（所有 `PaperTrading-*`、`LiveTrading-*`） | `export_tasks.ps1` 匯出 XML → `import_tasks.ps1` 匯入 | 連**已暫停**的也要搬：看門狗對「不存在」的任務會每 15 分鐘發警報 |
 | `venv` | **不要複製**，在新電腦重建 | venv 裡寫死了舊電腦的路徑 |
+
+其他不在 git 的檔案（例如 `trading_data/`、`data/backtest_cache/`）`pack` 不會帶；A0 的 `inventory` 會列出來，需要的就手動複製。
 
 不用搬：`logs/`、`__pycache__`、任何 `*.lock` 檔（打包腳本會自動略過鎖檔）。`data/backtest_cache/` 只有重新校準 `thresholds.json` 時才需要，要搬就另外複製。
 
@@ -23,6 +27,23 @@
 - 看門狗在新電腦第一次執行時，會把這段停機時間記錄並通知一次，這是正常的。
 
 ## A. 新電腦先準備（舊電腦照常運作）
+
+**A0. 在舊電腦盤點「git 沒有的東西」並把程式推上去**
+
+先讓舊電腦拿到這些搬家腳本（PR 合併進 `paper-trading-monitors` 之後）：
+
+```powershell
+cd C:\path\to\ai_crypto_strategy          # 舊電腦的 repo 位置
+git status                                  # 有改過的程式先 commit（見下面）
+git pull origin paper-trading-monitors
+venv\Scripts\python.exe scripts\migration\migrate_state.py inventory -v
+```
+
+`inventory` 只讀不寫，會列出：
+
+- 每個資料夾裡**不在 git 的檔案**有幾個、多大，以及 `pack` 會不會帶走（`yes`／`NO`）。標 `NO` 的（`.env` 一定在裡面，這是故意的）要自己決定要不要手動複製。
+- **還沒 push 的 commit**：執行 `git push`。
+- **改過但還沒 commit 的程式**：檢查後 `git add <檔案>`、`git commit -m "..."`、`git push`。不要把 CSV 等資料硬塞進 git，它們由 `pack` 帶走就好。
 
 **A1. 在舊電腦匯出排程和套件版本**（唯讀，不會停掉任何東西）
 
@@ -120,6 +141,7 @@ Get-Process python, pythonw -ErrorAction SilentlyContinue | Select-Object Id, Pr
 venv\Scripts\python.exe scripts\migration\migrate_state.py pack
 ```
 
+- 打包內容：三個狀態資料夾的全部檔案，加上 `scripts/` 底下所有 git 沒追蹤的檔案。
 - 會在 repo 根目錄產生 `state_migration_<時間>.zip`，內含每個檔案的 SHA-256 清單，寫完後會重新讀一次 zip 逐檔比對。
 - 如果看到鎖檔（`*.lock`）或 WS 心跳檔還很新（3 分鐘內），代表還有程式在寫，它會拒絕打包。回到 B2 確認都停了。（確定沒在跑才用 `--force`。）
 - `.env` **不會**被打包。
