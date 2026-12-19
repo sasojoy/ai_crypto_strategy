@@ -324,6 +324,159 @@
     "hours": "all",
     "entry": "limit -0.5 SL"
    }
+  },
+  {
+   "id": "surv4xL_A",
+   "name": "全押型A（RSI+爆量）",
+   "objective": "surv4x_L",
+   "family": "rsivol",
+   "target": 20000.0,
+   "g": [
+    3,
+    1,
+    0,
+    1,
+    2,
+    5,
+    2,
+    1,
+    0,
+    0,
+    0,
+    0,
+    3,
+    2,
+    0,
+    0,
+    2,
+    2
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 0.2425,
+   "select_twin": 0.1625,
+   "rules": {
+    "stop_x_daily_vol": 0.5,
+    "take_profit_R": 3.0,
+    "risk_per_trade": 1.0,
+    "max_positions": 3,
+    "max_hold_bars": 96,
+    "trend_filter": "with",
+    "confirm": "brk1w",
+    "pyramid": false,
+    "hours": "all",
+    "entry": "limit -0.25 SL",
+    "all_in_endgame_from_bar": 240
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_l.py (round L procedure: round K engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "surv4xL_B",
+   "name": "全押型B（7日動能排名）",
+   "objective": "surv4x_L",
+   "family": "xmom",
+   "target": 20000.0,
+   "g": [
+    7,
+    0,
+    0,
+    1,
+    3,
+    4,
+    2,
+    1,
+    1,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    2,
+    1,
+    1
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 0.215,
+   "select_twin": 0.18774999999999997,
+   "rules": {
+    "stop_x_daily_vol": 0.5,
+    "take_profit_R": 5.0,
+    "risk_per_trade": 0.5,
+    "max_positions": 3,
+    "max_hold_bars": 96,
+    "trend_filter": "none",
+    "confirm": "xmom",
+    "pyramid": false,
+    "hours": "12-20 UTC",
+    "entry": "limit at close",
+    "all_in_endgame_from_bar": 0
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_l.py (round L procedure: round K engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "surv4xL_C",
+   "name": "全押型C（週線突破）",
+   "objective": "surv4x_L",
+   "family": "brk1w",
+   "target": 20000.0,
+   "g": [
+    2,
+    1,
+    0,
+    2,
+    2,
+    4,
+    2,
+    0,
+    0,
+    0,
+    3,
+    0,
+    1,
+    0,
+    1,
+    1,
+    2,
+    1
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 0.21375,
+   "select_twin": 0.17299999999999996,
+   "rules": {
+    "stop_x_daily_vol": 0.75,
+    "take_profit_R": 3.0,
+    "risk_per_trade": 0.5,
+    "max_positions": 3,
+    "max_hold_bars": 16,
+    "trend_filter": "with",
+    "confirm": "brk4h",
+    "pyramid": true,
+    "hours": "00-08 UTC",
+    "entry": "limit -0.25 SL",
+    "all_in_endgame_from_bar": 0
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_l.py (round L procedure: round K engine, 3 pooled breeding runs)"
   }
  ]
 }
