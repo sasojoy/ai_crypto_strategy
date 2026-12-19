@@ -140,6 +140,7 @@ Register-ScheduledTask -TaskName "PaperTrading-Watchdog" -Action $a5 -Trigger $t
 
 - 生存型 A/B/C：目標 20,000（4 倍），每場最多 10 天，資金 < 50 或被強平就是死。
 - 收益型 A/B/C：目標 10,000（2 倍），看的是 10 天後的平均資金。
+- 全押型 A/B/C（2026-12-20 加入）：第十二輪流程凍結的 4 倍型交易員，用 `survival_engine_k.py`（多一個「全押收尾」規則）。和生存型同一天開始、同樣規則，前向比較兩組。
 - 每場結束會發 Telegram；滿 10 天後再跑「同進場、方向擲硬幣」的對照組（10 次），一起寫進 `state/survival_results.csv`。每天台北 08:00 後第一次執行發一則每日總結。
 - 狀態檔：`state/survival_bars.npz`（自 2025-01-01 起的 15 分鐘行情，約 100 MB/年）、`state/survival_state.json`、`state/survival_results.csv`。換機器時跟其他 state 一起搬。
 - 第一次執行會從 data.binance.vision 下載兩年歷史（約 5 分鐘），之後每次只補新 K 線（fapi.binance.com 公開接口）。
