@@ -639,6 +639,180 @@
     "endgame_coin": "signal only"
    },
    "frozen": "2026-12-20, scripts/survival/live/freeze_n.py (round N procedure: round M engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xP_A",
+   "name": "大幣收益型A（4小時突破）",
+   "objective": "ev2x_P",
+   "family": "brk4h",
+   "target": 10000.0,
+   "g": [
+    0,
+    0,
+    0,
+    2,
+    5,
+    3,
+    2,
+    1,
+    0,
+    0,
+    6,
+    0,
+    4,
+    2,
+    1,
+    0,
+    1,
+    4,
+    2
+   ],
+   "universe": [
+    "BTCUSDT",
+    "ETHUSDT"
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 5605.128146780974,
+   "select_twin": 5134.111911298459,
+   "rules": {
+    "side": "both",
+    "stop_x_daily_vol": 0.75,
+    "take_profit_R": "to target",
+    "risk_per_trade": 0.3,
+    "max_positions": 3,
+    "max_hold_bars": 96,
+    "trend_filter": "none",
+    "confirm": "rsivol",
+    "pyramid": true,
+    "hours": "all",
+    "entry": "limit at close",
+    "all_in_from_bar": 672,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_p.py (round P procedure: round M engine, BTC/ETH only, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xP_B",
+   "name": "大幣收益型B（週線突破）",
+   "objective": "ev2x_P",
+   "family": "brk1w",
+   "target": 10000.0,
+   "g": [
+    2,
+    0,
+    0,
+    1,
+    2,
+    1,
+    2,
+    1,
+    1,
+    1,
+    6,
+    0,
+    4,
+    2,
+    1,
+    2,
+    2,
+    1,
+    2
+   ],
+   "universe": [
+    "BTCUSDT",
+    "ETHUSDT"
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 5589.238053905824,
+   "select_twin": 5275.331047658462,
+   "rules": {
+    "side": "both",
+    "stop_x_daily_vol": 0.5,
+    "take_profit_R": 3.0,
+    "risk_per_trade": 0.1,
+    "max_positions": 3,
+    "max_hold_bars": 96,
+    "trend_filter": "none",
+    "confirm": "rsivol",
+    "pyramid": true,
+    "hours": "12-20 UTC",
+    "entry": "limit -0.25 SL",
+    "all_in_from_bar": 0,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_p.py (round P procedure: round M engine, BTC/ETH only, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xP_C",
+   "name": "大幣收益型C（日線突破）",
+   "objective": "ev2x_P",
+   "family": "brk1d",
+   "target": 10000.0,
+   "g": [
+    1,
+    0,
+    0,
+    1,
+    3,
+    4,
+    1,
+    3,
+    0,
+    0,
+    1,
+    0,
+    4,
+    2,
+    0,
+    0,
+    1,
+    3,
+    2
+   ],
+   "universe": [
+    "BTCUSDT",
+    "ETHUSDT"
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 5429.172066317706,
+   "select_twin": 5269.464907208767,
+   "rules": {
+    "side": "both",
+    "stop_x_daily_vol": 0.5,
+    "take_profit_R": 5.0,
+    "risk_per_trade": 0.5,
+    "max_positions": 2,
+    "max_hold_bars": 960,
+    "trend_filter": "none",
+    "confirm": "rsivol",
+    "pyramid": false,
+    "hours": "all",
+    "entry": "limit at close",
+    "all_in_from_bar": 480,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_p.py (round P procedure: round M engine, BTC/ETH only, 3 pooled breeding runs)"
   }
  ]
 }

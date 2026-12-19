@@ -290,14 +290,17 @@ def arrays(bars, T, source):
     return A
 
 
-def replay(A, g, start, target, kmax, seed=12345):
+def replay(A, g, start, target, kmax, seed=12345, universe=None):
     g = np.asarray(g, np.int64)
     f = FAMS[g[0]]
     S = A['SIG'][f] if f != 'random' else A['SIG']['brk4h']
     Cf = A['CONF'][CONFMAP[g[12] - 1]] if g[12] > 0 else A['CONF']['brk4h']
     e = eng_m if len(g) > 18 else eng_k if len(g) > 17 else eng
+    E = A['elig']
+    if universe:                                  # e.g. round P traders: BTC/ETH only
+        E = E & np.array([s in universe for s in SYMS])[None, :]
     return e.sim(int(start), g, float(target), A['O'], A['H'], A['L'], A['C'], A['V1h'], A['F'], S, Cf,
-                   A['elig'], A['sigd'], A['trend'], SLIP, int(seed), int(kmax))
+                   E, A['sigd'], A['trend'], SLIP, int(seed), int(kmax))
 
 
 STATUS = {1: 'SURVIVED', 0: 'TIME_UP', -1: 'BUST', -2: 'LIQUIDATED', 2: 'RUNNING'}
@@ -361,7 +364,7 @@ def main():
     for c in open_ch:
         tr = byid[c['trader']]
         kmax = T - 1 - c['start_bar']
-        out = replay(A, tr['g'], c['start_bar'], tr['target'], kmax)
+        out = replay(A, tr['g'], c['start_bar'], tr['target'], kmax, universe=tr.get('universe'))
         stt, eq, k, ntr = int(out[0]), float(out[1]), int(out[2]), int(out[3])
         c.update(equity=round(eq, 2), trades=ntr, bars=k)
         pos = []
@@ -395,7 +398,8 @@ def main():
             continue
         tr = byid[c['trader']]
         fg = np.array(tr['g'], np.int64); fg[11] = 1
-        tw = [replay(A, fg, c['start_bar'], tr['target'], eng.BARS, seed=c['start_bar'] * 17 + s * 104729)
+        tw = [replay(A, fg, c['start_bar'], tr['target'], eng.BARS, seed=c['start_bar'] * 17 + s * 104729,
+                     universe=tr.get('universe'))
               for s in range(TWIN_SEEDS)]
         c['twin_survival'] = float(np.mean([int(o[0]) == 1 for o in tw]))
         c['twin_equity'] = float(np.mean([0.0 if int(o[0]) < 0 else float(o[1]) for o in tw]))

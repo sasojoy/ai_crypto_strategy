@@ -1,9 +1,10 @@
-53e380406526ed656c5486690f863dca03f53dac79400f6bbfb7f288971eb476  ../../../paper_trading/survival_monitor.py
+835e0fdf08d6a0c0f28a92e6210ab4bf790c8767f7fe6329efa28383e4769dfd  ../../../paper_trading/survival_monitor.py
 62a6efa353a7a3a50d8917bebb0b580169f42b14955e04403bd2b9f1d03f0be3  ../../../paper_trading/survival_engine.py
 dbe463f595134ef8efe76134f7423101049074bfeb1a8486271f02fef19aaa3a  ../../../paper_trading/survival_engine_k.py
 23e19d7bc7f5837f29f8c573e384a9ecc51d31a4d7a3e92c41384032b505f742  ../../../paper_trading/survival_engine_m.py
 a6d96063157e2cb877b8770a9bd2bea9c0de4a2ef18c00284b367a76e4ff3d8e  ../../../paper_trading/survival_signals.py
-c9cd91f42401d2e570107c635149f861fc7217d86b39379953714be17203bbc1  ../../../paper_trading/survival_traders.json
+4809b943897a7913c465f048f53009073eaa7b0da8a5d67dc0141e8d9e4609b5  ../../../paper_trading/survival_traders.json
 12b0e7713682c7fce24014a30427c2330baafd6bc0e7d73c564c1d30f0526949  freeze.py
 38ee1efd32e8ade7c16ad7f5c7b74d778b3e6126744cf0be2a9f88ff76a11a4c  freeze_l.py
 3f0ea853f5c8815b1391e7cc125dbfef71cc350aab0a9e6112d54c7c45ea5e9d  freeze_n.py
+aebb8a06bd251246180a8ef7978c7c37605b0f46807cb14578a66b28b0ac8fd8  freeze_p.py
