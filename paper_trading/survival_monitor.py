@@ -41,6 +41,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import survival_engine as eng
 import survival_engine_k as eng_k   # round K/L traders (18 genes: + all-in endgame)
+import survival_engine_m as eng_m   # round M/N traders (19 genes: + endgame coin)
 from survival_signals import FAMS, compute as compute_signals
 
 SYMS = ('BTCUSDT ETHUSDT BNBUSDT XRPUSDT ADAUSDT SOLUSDT DOGEUSDT DOTUSDT AVAXUSDT MATICUSDT LINKUSDT LTCUSDT BCHUSDT '
@@ -294,7 +295,7 @@ def replay(A, g, start, target, kmax, seed=12345):
     f = FAMS[g[0]]
     S = A['SIG'][f] if f != 'random' else A['SIG']['brk4h']
     Cf = A['CONF'][CONFMAP[g[12] - 1]] if g[12] > 0 else A['CONF']['brk4h']
-    e = eng_k if len(g) > 17 else eng
+    e = eng_m if len(g) > 18 else eng_k if len(g) > 17 else eng
     return e.sim(int(start), g, float(target), A['O'], A['H'], A['L'], A['C'], A['V1h'], A['F'], S, Cf,
                    A['elig'], A['sigd'], A['trend'], SLIP, int(seed), int(kmax))
 

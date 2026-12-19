@@ -477,6 +477,168 @@
     "all_in_endgame_from_bar": 0
    },
    "frozen": "2026-12-20, scripts/survival/live/freeze_l.py (round L procedure: round K engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xN_A",
+   "name": "收益全押型A（週線突破）",
+   "objective": "ev2x_N",
+   "family": "brk1w",
+   "target": 10000.0,
+   "g": [
+    2,
+    0,
+    1,
+    0,
+    0,
+    5,
+    1,
+    1,
+    1,
+    0,
+    6,
+    0,
+    4,
+    0,
+    0,
+    0,
+    3,
+    5,
+    2
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 6390.384196283802,
+   "select_twin": 6091.012564508451,
+   "rules": {
+    "side": "long",
+    "stop_x_daily_vol": 0.25,
+    "take_profit_R": 1.0,
+    "risk_per_trade": 1.0,
+    "max_positions": 2,
+    "max_hold_bars": 96,
+    "trend_filter": "none",
+    "confirm": "rsivol",
+    "pyramid": false,
+    "hours": "all",
+    "entry": "limit -0.5 SL",
+    "all_in_from_bar": 816,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_n.py (round N procedure: round M engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xN_B",
+   "name": "收益全押型B（RSI+爆量）",
+   "objective": "ev2x_N",
+   "family": "rsivol",
+   "target": 10000.0,
+   "g": [
+    3,
+    1,
+    0,
+    1,
+    0,
+    3,
+    0,
+    2,
+    1,
+    0,
+    3,
+    0,
+    3,
+    2,
+    0,
+    2,
+    3,
+    1,
+    2
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 5647.066872573379,
+   "select_twin": 5099.430994710843,
+   "rules": {
+    "side": "both",
+    "stop_x_daily_vol": 0.5,
+    "take_profit_R": 1.0,
+    "risk_per_trade": 0.3,
+    "max_positions": 1,
+    "max_hold_bars": 288,
+    "trend_filter": "with",
+    "confirm": "brk1w",
+    "pyramid": false,
+    "hours": "12-20 UTC",
+    "entry": "limit -0.5 SL",
+    "all_in_from_bar": 0,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_n.py (round N procedure: round M engine, 3 pooled breeding runs)"
+  },
+  {
+   "id": "ev2xN_C",
+   "name": "收益全押型C（7日動能排名）",
+   "objective": "ev2x_N",
+   "family": "xmom",
+   "target": 10000.0,
+   "g": [
+    7,
+    1,
+    0,
+    3,
+    0,
+    2,
+    1,
+    3,
+    1,
+    0,
+    6,
+    0,
+    8,
+    1,
+    1,
+    1,
+    2,
+    1,
+    2
+   ],
+   "selected_on": [
+    "2026-01-01",
+    "2026-12-18"
+   ],
+   "trained_on": [
+    "2018-01-01",
+    "2026-01-01"
+   ],
+   "select_score": 5546.857912408325,
+   "select_twin": 5177.910135084541,
+   "rules": {
+    "side": "both",
+    "stop_x_daily_vol": 1.0,
+    "take_profit_R": 1.0,
+    "risk_per_trade": 0.2,
+    "max_positions": 2,
+    "max_hold_bars": 960,
+    "trend_filter": "with",
+    "confirm": "xmom",
+    "pyramid": true,
+    "hours": "00-08 UTC",
+    "entry": "limit -0.25 SL",
+    "all_in_from_bar": 0,
+    "endgame_coin": "signal only"
+   },
+   "frozen": "2026-12-20, scripts/survival/live/freeze_n.py (round N procedure: round M engine, 3 pooled breeding runs)"
   }
  ]
 }
