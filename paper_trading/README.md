@@ -28,6 +28,8 @@ v2/v3/v4/v5/v6 are currently paused (see "Scheduling" below) and don't have nick
 
 ## Bootstrapping this on a NEW machine (e.g. to run 24/7 somewhere other than where this was developed)
 
+**Moving an already-running setup to another machine (keeping its state and scheduled tasks)? Follow `MIGRATION.md` at the repo root instead of this section.**
+
 This code lives on the `paper-trading-monitors` git branch, not `main`. On the new machine:
 
 ```powershell
