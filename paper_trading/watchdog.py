@@ -127,6 +127,7 @@ TASKS = {
     'PaperTrading-ThresholdReport': 60,
     'PaperTrading-RegimeMonitor': 1440,
     'PaperTrading-VolBurstScanner': 60,  # 2026-11-08: hourly :06, P6 S1 volume-burst scanner (notifies only when BTC funding ann30 > 10%)
+    'PaperTrading-Survival': 15,  # 2026-12-19: survival_monitor.py, 10-day survival challenge forward test (:01/:16/:31/:46)
     'PaperTrading-ForwardReport': 10080,  # 2026-11-23: weekly Monday 09:00 forward-tracker Telegram report (was unwatched)
     'LiveTrading-FundingCarry': 10080,  # 2026-10-25: weekly Monday 08:05, K1 funding-carry rebalance (dry or mainnet per .env)  # 2026-10-18: daily 09:05, funding-30d / quarterly-basis state
     'LiveTrading-V7Testnet': 1,  # 2026-09-22: shortened from 5min to 1min to cut the signal-to-

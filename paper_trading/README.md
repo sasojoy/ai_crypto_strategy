@@ -134,6 +134,37 @@ $t5 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-Tim
 Register-ScheduledTask -TaskName "PaperTrading-Watchdog" -Action $a5 -Trigger $t5 -Settings $batterySafe
 ```
 
+## survival_monitor.py — 十天生存挑戰前向模擬（2026-12-19）
+
+讀行情、不下單。每天 00:00 UTC（台北 08:00）把 6 位凍結的交易員各丟進一場新的 10 天挑戰（5,000 USDT 起），用第四輪回測引擎的規則逐根 15 分鐘 K 線重播到最後一根已收盤 K 線。交易員、規則與事先登記的判定方式見 `RESEARCH_FINDINGS.md`「十天生存挑戰：前向模擬（事先登記）」和 `survival_traders.json`。
+
+- 生存型 A/B/C：目標 20,000（4 倍），每場最多 10 天，資金 < 50 或被強平就是死。
+- 收益型 A/B/C：目標 10,000（2 倍），看的是 10 天後的平均資金。
+- 每場結束會發 Telegram；滿 10 天後再跑「同進場、方向擲硬幣」的對照組（10 次），一起寫進 `state/survival_results.csv`。每天台北 08:00 後第一次執行發一則每日總結。
+- 狀態檔：`state/survival_bars.npz`（自 2025-01-01 起的 15 分鐘行情，約 100 MB/年）、`state/survival_state.json`、`state/survival_results.csv`。換機器時跟其他 state 一起搬。
+- 第一次執行會從 data.binance.vision 下載兩年歷史（約 5 分鐘），之後每次只補新 K 線（fapi.binance.com 公開接口）。
+- numba 非必要：沒裝也能跑、主結果完全一樣（已核對），只是較慢；對照組的擲硬幣亂數序列會和裝了 numba 時不同（仍是公平對照）。想快一點：`venv\Scripts\pip install numba`。
+
+先手動跑一次確認印出 `Run complete`：
+
+```powershell
+cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
+..\venv\Scripts\python.exe survival_monitor.py
+```
+
+註冊排程（每 15 分鐘，錨在 :01，K 線 :00/:15/:30/:45 收盤後一分鐘）：
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+$python = (Resolve-Path "$repo\..\venv\Scripts\python.exe").Path
+$batterySafe = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$aS = New-ScheduledTaskAction -Execute $python -Argument "survival_monitor.py" -WorkingDirectory $repo
+$tS = New-ScheduledTaskTrigger -Once -At (Get-Date -Minute 1 -Second 0) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-Survival" -Action $aS -Trigger $tS -Settings $batterySafe
+```
+
+`watchdog.py` 已把 `PaperTrading-Survival`（15 分鐘）加進監看清單。
+
 ## Timezone
 
 Every timestamp inside `state/*.json` and `*_trades_log.csv` is UTC (as ccxt/Binance returns it) and MUST stay that way — internal logic (cooldowns, max-hold windows, `last_processed` comparisons) is keyed on it. Telegram messages are display-only, though, so `src/tz.py`'s `fmt_taipei()` converts just the printed text to Taiwan local time (fixed +8h, no DST in Taiwan) before it goes into a message string. Added 2026-09-09 after a live entry notification showed a raw UTC time and read as 8 hours off local. If a new message string is added anywhere in `momentum_monitor*.py`, wrap any timestamp going into it with `fmt_taipei()` too.
