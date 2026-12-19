@@ -313,9 +313,9 @@ def main():
     send = (lambda m: print(m)) if args.no_telegram else _telegram
     now_ms = int(pd.Timestamp(args.asof, tz='UTC').value // 10**6) if args.asof else int(time.time() * 1000)
 
-    traders = json.load(open(os.path.join(HERE, 'survival_traders.json')))['traders']
+    traders = json.load(open(os.path.join(HERE, 'survival_traders.json'), encoding='utf-8'))['traders']
     st_path = os.path.join(args.state_dir, 'survival_state.json')
-    state = json.load(open(st_path)) if os.path.exists(st_path) else {'challenges': [], 'last_summary_day': None}
+    state = json.load(open(st_path, encoding='utf-8')) if os.path.exists(st_path) else {'challenges': [], 'last_summary_day': None}
     res_path = os.path.join(args.state_dir, 'survival_results.csv')
 
     bars = Bars(os.path.join(args.state_dir, 'survival_bars.npz'))
@@ -349,7 +349,7 @@ def main():
     open_ch = [c for c in state['challenges'] if c['status'] == 'RUNNING']
     unlogged = [c for c in state['challenges'] if c['status'] != 'RUNNING' and not c.get('logged')]
     if not open_ch and not unlogged:
-        json.dump(state, open(st_path, 'w'), indent=1)
+        json.dump(state, open(st_path, 'w', encoding='utf-8'), indent=1)
         print('Run complete (no open challenge)')
         return
     A = arrays(bars, T, args.source)
@@ -399,7 +399,7 @@ def main():
         c['logged'] = True
         logged.append(c)
     new_file = not os.path.exists(res_path)
-    with open(res_path, 'a', newline='') as fh:
+    with open(res_path, 'a', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
         if new_file:
             w.writerow(['day', 'trader', 'objective', 'family', 'target', 'status', 'end_equity', 'trades',
@@ -416,7 +416,7 @@ def main():
         state['last_summary_day'] = today
         send(summary(state, traders))
 
-    json.dump(state, open(st_path, 'w'), indent=1)
+    json.dump(state, open(st_path, 'w', encoding='utf-8'), indent=1)
     print(f'{len(open_ch)} challenges replayed, {len(finished)} finished, {len(logged)} logged, {len(new)} new. Run complete')
 
 
