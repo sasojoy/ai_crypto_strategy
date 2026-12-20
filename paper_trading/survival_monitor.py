@@ -40,6 +40,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import survival_engine as eng
+import survival_engine_k as eng_k   # round K/L traders (18 genes: + all-in endgame)
+import survival_engine_m as eng_m   # round M/N traders (19 genes: + endgame coin)
 from survival_signals import FAMS, compute as compute_signals
 
 SYMS = ('BTCUSDT ETHUSDT BNBUSDT XRPUSDT ADAUSDT SOLUSDT DOGEUSDT DOTUSDT AVAXUSDT MATICUSDT LINKUSDT LTCUSDT BCHUSDT '
@@ -288,13 +290,17 @@ def arrays(bars, T, source):
     return A
 
 
-def replay(A, g, start, target, kmax, seed=12345):
+def replay(A, g, start, target, kmax, seed=12345, universe=None):
     g = np.asarray(g, np.int64)
     f = FAMS[g[0]]
     S = A['SIG'][f] if f != 'random' else A['SIG']['brk4h']
     Cf = A['CONF'][CONFMAP[g[12] - 1]] if g[12] > 0 else A['CONF']['brk4h']
-    return eng.sim(int(start), g, float(target), A['O'], A['H'], A['L'], A['C'], A['V1h'], A['F'], S, Cf,
-                   A['elig'], A['sigd'], A['trend'], SLIP, int(seed), int(kmax))
+    e = eng_m if len(g) > 18 else eng_k if len(g) > 17 else eng
+    E = A['elig']
+    if universe:                                  # e.g. round P traders: BTC/ETH only
+        E = E & np.array([s in universe for s in SYMS])[None, :]
+    return e.sim(int(start), g, float(target), A['O'], A['H'], A['L'], A['C'], A['V1h'], A['F'], S, Cf,
+                   E, A['sigd'], A['trend'], SLIP, int(seed), int(kmax))
 
 
 STATUS = {1: 'SURVIVED', 0: 'TIME_UP', -1: 'BUST', -2: 'LIQUIDATED', 2: 'RUNNING'}
@@ -358,7 +364,7 @@ def main():
     for c in open_ch:
         tr = byid[c['trader']]
         kmax = T - 1 - c['start_bar']
-        out = replay(A, tr['g'], c['start_bar'], tr['target'], kmax)
+        out = replay(A, tr['g'], c['start_bar'], tr['target'], kmax, universe=tr.get('universe'))
         stt, eq, k, ntr = int(out[0]), float(out[1]), int(out[2]), int(out[3])
         c.update(equity=round(eq, 2), trades=ntr, bars=k)
         pos = []
@@ -392,7 +398,8 @@ def main():
             continue
         tr = byid[c['trader']]
         fg = np.array(tr['g'], np.int64); fg[11] = 1
-        tw = [replay(A, fg, c['start_bar'], tr['target'], eng.BARS, seed=c['start_bar'] * 17 + s * 104729)
+        tw = [replay(A, fg, c['start_bar'], tr['target'], eng.BARS, seed=c['start_bar'] * 17 + s * 104729,
+                     universe=tr.get('universe'))
               for s in range(TWIN_SEEDS)]
         c['twin_survival'] = float(np.mean([int(o[0]) == 1 for o in tw]))
         c['twin_equity'] = float(np.mean([0.0 if int(o[0]) < 0 else float(o[1]) for o in tw]))
