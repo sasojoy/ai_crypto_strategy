@@ -159,7 +159,8 @@ cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
 
 ```powershell
 $repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
-$python = (Resolve-Path "$repo\..\venv\Scripts\python.exe").Path
+# pythonw.exe：沒有主控台視窗，每 15 分鐘執行時不會跳出黑色視窗（2026-12-20 改；python.exe 會跳）
+$python = (Resolve-Path "$repo\..\venv\Scripts\pythonw.exe").Path
 $batterySafe = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 $aS = New-ScheduledTaskAction -Execute $python -Argument "survival_monitor.py" -WorkingDirectory $repo
 $tS = New-ScheduledTaskTrigger -Once -At (Get-Date -Minute 1 -Second 0) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
@@ -167,6 +168,41 @@ Register-ScheduledTask -TaskName "PaperTrading-Survival" -Action $aS -Trigger $t
 ```
 
 `watchdog.py` 已把 `PaperTrading-Survival`（15 分鐘）加進監看清單。
+
+### 12/28 檢查與備案（2026-12-20 訂，12/18 梯次結束前）
+
+**先講清楚 12/28 能決定什麼。** 2 倍型回測的優勢是平均每 10 天約 +5%，但單場在「歸零」和「到 1 萬」之間跳，三到四成會死。要用前向結果證明這個優勢需要上千場獨立挑戰，90 天的前向模擬也做不到（事先登記已寫明檢定力很低）。所以 12/28 不判定策略好壞，事先登記的「中途只看不判、不改交易員、不改規則」照舊，正式判定仍是 2027-03-28。12/28 只決定一件事：**這套東西能不能信，可不可以進下一步**。
+
+**12/28（台北 08:00 之後）跑一次：**
+
+```powershell
+cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
+..\venv\Scripts\python.exe survival_checkpoint.py --until 2026-12-27
+```
+
+（封存檔晚一天出，所以比對到前一天。結束碼 0 通過、1 不通過、2 無法檢查。）
+
+| 項目 | 通過條件 | 不通過代表 |
+|---|---|---|
+| 1a 監控健康 | 最新 K 線落後 < 1 小時、狀態檔 1 小時內更新過 | 排程沒在跑，先修 |
+| 1b 即時行情 = 研究封存行情 | 12/17 起每一格 O/H/L/C/成交額完全相同 | 即時資料有缺口或錯，結果數字都不能看 |
+| 1c 兩份行情重播結果相同 | 所有場次狀態與資金相同 | 同上 |
+| 2 結果警戒（只報告） | 對照事先登記的「明顯差於回測」線 | 12/28 每位只有 1 場結束，低於線也不代表失敗；只有極端崩壞（例如 2 倍型三組全部歸零）才值得當訊號 |
+
+1a～1c 全部通過 = 前向模擬就是「用沒看過的新行情跑回測」，程式和資料沒有落差（2026-12-20 已試跑一次到 12/19，44,160 格、15 場全部 0 差異）。**模擬盤唯一量不到的是真實滑價和成交**：第十四輪壓力測試顯示 50 幣版本滑價 x2 時賺頭幾乎消失，只做 BTC、ETH 的版本 x3 仍 5,258（RESEARCH_FINDINGS.md「成本壓力測試」與第十六輪）。這一項只能靠真的下單量。
+
+**備案（不互斥，可以同時跑；全部是研究裡已經做過的東西，不是新想法）：**
+
+| | 內容 | 證據 | 現況與下一步 | 限制 |
+|---|---|---|---|---|
+| A | 主案：十天生存挑戰 2 倍型（大幣收益型 `ev2xP` 對成本最不敏感） | 第十四、十六輪事先登記通過：5,246／5,379 | 前向模擬在跑；12/28 檢查通過後，要不要用小額真錢量實際滑價，是使用者自己的決定 | 2025、2026 大幣版低於 5,000，優勢可能在縮小 |
+| B | 橫截面資金費率套息 K1（多最低費率 10 幣、空最高 10 幣，每週換） | 本研究唯一 2026 和開發區一致的規則：2026 年化 +18.5%、Sharpe 1.20、回撤 8%（p 0.150 未過門檻） | 2026-10-25 使用者已選「小資金實作」，程式在 `live_trading/live_funding_carry.py`。**這台主機沒有 `LiveTrading-FundingCarry` 排程**：要確認是否在另一台跑；沒有的話照 `live_trading/README.md` 補註冊（預設 `dry` 只記錄名單） | 每週一次，10 天內看不出好壞；2026 Q3 -34.9%，要撐得住約 30% 回撤 |
+| C | 群眾多空比反向，只做空側（E2） | 2026 全部 +30.1 bp（p 0.117），做空側 +75.7 bp、做多側 -16.6 bp；做空側四年半都正 | 研究紀錄寫明「只做空側」是看完結果才選的，必須當新假設、凍結規則、用新資料前向追蹤，目前沒有監控程式 | 2～5 天持有，每 10 天的樣本比生存挑戰多，但優勢從開發區的 +51 bp 往下掉 |
+| D | 等狂熱再出手：P6 爆量掃描、動能延續（只在 BTC 資金費率 30 日年化 > 10% 時開） | P6 開發區每筆 +0.054R、t 4.09；V7 方向性動能在費率閘門關時 -0.12、開時 +1.46（RESEARCH_FINDINGS.md「閘門關的時候做什麼」第四輪表） | 2026-11-08 費率 6.5%，閘門關，整個 2026 沒開過。這台主機沒有 `PaperTrading-RegimeMonitor`、`PaperTrading-VolBurstScanner` 排程，要確認是否在另一台 | 不是 10 天內能用的東西，是「市場變熱時的武器」 |
+
+已經在研究裡失敗、不列為備案的（不要再回頭試）：EMA20 反彈、純技術分析（67 個事先登記假設沒有一個過）、v7 提早進場（實際成交價下 2026 為 -0.039R）、XS7 動能、VRP、配對、波動壓縮、情緒反向、訂單流、總經、相對強弱 ML、斐波那契。
+
+**停損點：** 若 12/28 執行檢查不通過，先修程式，前向模擬的日期不重來（事先登記的開始日不變）。若到 2027-03-28 主案 A 正式判定不成立，且 B 的前向追蹤也是負的，研究紀錄的總結就是「有狂熱才有錢」：在費率回到 10% 以上之前，沒有任何備案有證據支持。
 
 ## Timezone
 
