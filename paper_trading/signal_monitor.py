@@ -1,11 +1,11 @@
 """
-進場訊號監控（唯讀，不下單）。由 planner.py 每分鐘呼叫；survival_monitor 寫入新的 15m K 線後才重算。
+進場訊號的判斷與文字（唯讀，不下單）。常駐程式 signal_live.py 在每根 15 分 K 收盤時呼叫。
 
   * BTC、ETH：signal_rules.run_big 從頭重放到最新收盤，跟 signal_backtest.py 同一份程式。
     通知：新訊號（方向、限價、停損、停利、期限）→ 成交／沒成交取消 → 停損移動（每 0.5R 才通知）→ 出場。
   * 50 幣爆量順勢 S1：只在 BTC 費率 30 日年化 > 10% 時才會有訊號，每小時檢查一次；停損停利固定，不用管理。
 
-第一次執行只記下現況、不補發舊訊號。錯過（電腦關機）超過 1 小時的進場訊號不發，也不發它的後續。
+第一次執行只記下現況、不補發舊訊號。收盤後超過 5 分鐘才算出來（電腦關機、斷線）的進場訊號不發，也不發它的後續。
 手動：..\\venv\\Scripts\\python.exe -X utf8 signal_monitor.py   # 印出目前判斷，不發通知、不改狀態
 """
 import json, os, time
@@ -23,6 +23,7 @@ BARS = os.path.join(STATE, 'survival_bars.npz')
 W0 = 1735689600000            # 2025-01-01 UTC
 STEP = R.STEP_MS
 COINS = ('BTC', 'ETH')
+LATE_MS = 5 * 60 * 1000        # 收盤後超過 5 分鐘就不追：2025 年起的優勢到這裡幾乎沒了（signal_delay.py）
 DIR = {1: '做多', -1: '做空'}
 WHY = {'SL': '碰到停損', 'TP': '到停利', 'TIME': '到期出場'}
 
@@ -64,8 +65,25 @@ def plan(p):
                 end_ms=close_ms(p['end']) if 'end' in p else None, why=p.get('why'), exit=p.get('exit'), R=p.get('R'))
 
 
-def compute():
-    D, T, SYMS = load_bars()
+def with_extra(D, extra):
+    """BTC、ETH 兩欄接上還沒寫進檔案的 K 線。資金費率先當 0，等 survival_monitor 寫入後重算（不影響這兩個幣的進場判斷）。"""
+    n = len(extra[COINS[0]])
+    out = {k: D[k][:, :2] for k in 'OHLCVF'}
+    if n:
+        a = np.array([extra[c] for c in COINS], dtype=np.float64)      # 幣 × 根 × 欄
+        for i, k in enumerate('OHLCV'):
+            out[k] = np.vstack([out[k], a[:, :, i + 1].T.astype(np.float32)])
+        out['F'] = np.vstack([out['F'], np.zeros((n, 2), np.float32)])
+    return out, n
+
+
+def compute(D=None, T=None, SYMS=None, extra=None):
+    """extra: {幣: [[開盤時間, O, H, L, C, 成交額], ...]}，接在檔案最後一根之後的 K 線。"""
+    if D is None:
+        D, T, SYMS = load_bars()
+    A, T50 = D, T                                      # 50 幣爆量只看檔案裡的資料
+    if extra:
+        D, n = with_extra(D, extra); T += n
     S = R.big_signals(D)
     trades = R.run_big(D, S=S)
     g = float(R.ann30(D['F'][:, 0])[-1])
@@ -85,10 +103,10 @@ def compute():
     s1 = []
     if g > R.GATE:
         cj = json.load(open(os.path.join(os.path.dirname(HERE), 'scripts', 'forward_frozen_cutoffs.json')))
-        ev = R.s1_events(D, np.array([cj.get(s.replace('USDT', ''), np.nan) for s in SYMS]))
+        ev = R.s1_events(A, np.array([cj.get(s.replace('USDT', ''), np.nan) for s in SYMS]))
         for i, j, d, a, vr in ev:
-            if i == T // 4 - 1:
-                px = float(D['C'][i * 4 + 3, j])
+            if i == T50 // 4 - 1:
+                px = float(A['C'][i * 4 + 3, j])
                 s1.append(dict(key=f'S1-{SYMS[j]}-{close_ms(i * 4 + 3)}', coin=SYMS[j].replace('USDT', ''), d=d, entry=px,
                                sl=px - d * 2 * a, tp=px + d * 4 * a, vr=vr, signal_ms=close_ms(i * 4 + 3)))
     tail = [plan(p) for p in trades if p['t'] > T - 1200]      # 夠涵蓋最長持倉 960 根
@@ -102,14 +120,16 @@ def pct(a, b):
 
 def record_line(st=None):
     st = st or stats()
-    a, r = st['all'], st['recent']
-    return (f"過去成績（回測，偏樂觀）：勝率 {a['win']:.0%}，平均每筆 {a['mean']:+.2f}R；2025 起只有 {r['mean']:+.2f}R。"
+    q = json.load(open(os.path.join(HERE, 'signal_delay.json'), encoding='utf-8'))['lim +2m']
+    a, r = q['all'], q['recent']
+    return (f"過去成績（回測，收盤後 2 分鐘掛單，偏樂觀）：勝率 {a['win']:.0%}，平均每筆 {a['mean']:+.2f}R；2025 起只有 {r['mean']:+.2f}R。"
             f"曾連虧 {st['streak']} 筆。")
 
 
 def order_lines(p):
     d = p['d']
     L = [f"進場：掛限價 {fmt(p['entry'])}（台北 {tw(p['expiry_ms'])[6:]} 前沒成交就取消，不要追）",
+         f"最晚 {tw(p['signal_ms'] + LATE_MS)[6:]} 前掛好，超過就跳過這筆",
          f"停損：{fmt(p['sl'])}（{pct(p['sl'], p['entry'])}，這段距離 = 1R）",
          f"停利：{fmt(p['tp'])}（{pct(p['tp'], p['entry'])}，{p['tp_r']:g}R）",
          f"移動停損：獲利超過 1R 後，停損跟在最佳收盤價{'下' if d > 0 else '上'}方 {p['trail']}R，要移的時候我會通知",
@@ -120,6 +140,12 @@ def order_lines(p):
 def msg_new(p):
     return '\n'.join([f"🔔【進場訊號】{p['coin']} {DIR[p['d']]}", f"原因：{p['rname']}，且 4 小時內有 RSI 極端＋爆量確認", '', *order_lines(p), '',
                       '數量 = 這筆願意虧的金額 ÷ 停損距離。', record_line()])
+
+
+def msg_early(p, close):
+    return '\n'.join([f"👀【準備】{p['coin']} 可能{DIR[p['d']]}，{tw(close)[6:]} 收盤才確定", '先打開交易所，還不要下單。暫定數字：',
+                      f"進場 {fmt(p['entry'])}｜停損 {fmt(p['sl'])}｜停利 {fmt(p['tp'])}",
+                      '收盤後會馬上通知成立或取消（過去約 84% 會成立）。'])
 
 
 def need_text(c, m):
@@ -143,7 +169,10 @@ def now_text(s, live=None):
         px = (live or {}).get(c, m['price']); p = m['cur']
         L.append('')
         if p and p['status'] == 'PENDING':
-            L += [f"🟢 {c} {fmt(px)}：可以{DIR[p['d']]}（{p['rname']}）", *order_lines(p)]
+            if time.time() * 1000 > p['signal_ms'] + LATE_MS:
+                L.append(f"🟠 {c} {fmt(px)}：{tw(p['signal_ms'])[6:]} 出過{DIR[p['d']]}訊號，已超過 5 分鐘，還沒掛單的就跳過。已掛的 {fmt(p['entry'])} 留到 {tw(p['expiry_ms'])[6:]}")
+            else:
+                L += [f"🟢 {c} {fmt(px)}：可以{DIR[p['d']]}（{p['rname']}）", *order_lines(p)]
         elif p:
             r = p['d'] * (px - p['entry']) / p['dist']
             L += [f"🟡 {c} {fmt(px)}：訊號{DIR[p['d']]}進行中，目前 {r:+.1f}R。沒跟到的不要現在追",
@@ -212,7 +241,7 @@ def diff(s, seen, now_ms=None):
         if old == 'mute':
             continue
         if old is None:
-            live = p['status'] in ('PENDING', 'OPEN') and now_ms < p['expiry_ms']
+            live = p['status'] in ('PENDING', 'OPEN') and now_ms < p['signal_ms'] + LATE_MS
             if first or not live:
                 seen[k] = 'mute'
                 continue

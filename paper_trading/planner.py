@@ -1,13 +1,11 @@
 """
 進場訊號＋策略規劃台（唯讀，不下單、不改任何監控的 state、不改交易員）
 
-每分鐘由排程 PaperTrading-Planner 執行一次（pythonw.exe，不開視窗），做四件事：
-
-  0. 進場訊號（signal_monitor.py）：有新 K 線就重算，適合進場時發 Telegram，附限價、停損、停利，之後持續通知停損移動與出場。
+每分鐘由排程 PaperTrading-Planner 執行一次（pythonw.exe，不開視窗），做下面幾件事（進場訊號與 Telegram 指令由常駐的 signal_live.py 處理，這裡只看它有沒有在跑）：
 
   1. 儀表板：survival_monitor 更新狀態後，重建 state/planner.html（市場狀態、十天挑戰進度、備案、決策日程，
      加上用回測分布的情境試算器）和 state/planner_snapshot.json。電腦上直接用瀏覽器打開 planner.html。
-  2. Telegram 指令（只回應 .env 的 TELEGRAM_CHAT_ID）：
+  2. Telegram 指令的內容（由 signal_live.py 收訊息後呼叫；只回應 .env 的 TELEGRAM_CHAT_ID）：
        /now     現在能不能進場、做多還是做空、停損停利放哪、還缺什麼條件
        多 BTC 45600   自己開的單，算停損停利（空同理，任何幣安永續幣種）
        /status  模擬盤文字摘要 + 儀表板 HTML 檔（手機點開就是整頁）
@@ -298,21 +296,6 @@ HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
 OWN = re.compile(r'^(多|空|做多|做空|long|short)\s*([a-z0-9]+?)\s+([\d,]*\.?\d+)$')
 
 
-def poll(ps):
-    cid = str(os.getenv('TELEGRAM_CHAT_ID') or '')
-    r = tg('getUpdates', data=dict(offset=ps.get('tg_offset', 0), timeout=0, allowed_updates='["message"]'))
-    if not r or not r.get('ok'):
-        return False
-    want = False
-    for u in r['result']:
-        ps['tg_offset'] = u['update_id'] + 1
-        msg = u.get('message') or {}
-        if str(msg.get('chat', {}).get('id')) != cid:
-            continue                                   # 只回應自己的聊天
-        want = reply((msg.get('text') or '').strip().lower()) or want
-    return want
-
-
 def reply(text):
     """回應一則指令；需要整頁儀表板時回傳 True。"""
     cmd, own = text.split('@')[0], OWN.match(text)
@@ -328,15 +311,15 @@ def reply(text):
     return False
 
 
-def signals(ps, notify):
-    """有新 K 線就重算訊號並發通知。回傳是否重算過。"""
-    if os.path.exists(SIGNAL) and os.path.getmtime(sig.BARS) <= os.path.getmtime(SIGNAL):
-        return False
-    s = sig.compute()
-    save_json(SIGNAL, s)
-    for t in sig.diff(s, ps.setdefault('signals', {})):
-        (send if notify else print)(t)
-    return True
+def live_check(ps, notify):
+    """signal_live.py 超過 5 分鐘沒有心跳就提醒一次。"""
+    age = time.time() - load_json(os.path.join(STATE, 'live_heartbeat.json'), {}).get('t', 0)
+    down = age > 300
+    if down and not ps.get('live_down') and notify:
+        send('⚠ 即時訊號程式停了，現在不會有進場通知，指令也不會回。檢查 PaperTrading-SignalLive 排程。')
+    elif not down and ps.get('live_down') and notify:
+        send('✅ 即時訊號程式恢復了。')
+    ps['live_down'] = down
 
 
 # ----------------------------------------------------------------------------------------------- alerts
@@ -410,32 +393,16 @@ def main():
         return
 
     ps = load_json(PSTATE, {})
-    try:                                               # 訊號出錯不能拖垮其他功能，但要留紀錄並讓使用者知道
-        signals(ps, notify)
-        ps.pop('signal_error', None)
-    except Exception as ex:
-        import traceback
-        traceback.print_exc()
-        if notify and not ps.get('signal_error'):
-            send(f'⚠ 進場訊號計算失敗（{type(ex).__name__}），修好前不會有新訊號。')
-        ps['signal_error'] = True
-    if notify:
-        save_json(PSTATE, ps)
-    want_status = poll(ps) if notify else False
+    live_check(ps, notify)
     st_m = os.path.getmtime(os.path.join(STATE, 'survival_state.json'))
     stale = not os.path.exists(SNAP) or st_m > os.path.getmtime(SNAP) or time.time() - os.path.getmtime(SNAP) > 900
-    if args.build or stale or want_status:
+    if args.build or stale:
         s = build_snapshot()
         save_json(SNAP, s)
         write_page(s, PAGE)
         alerts(s, ps, notify)
         if args.build or not notify:
             print(summary_text(s))
-    else:
-        s = load_json(SNAP, None)
-    if want_status and s:
-        send(summary_text(s))
-        send_page()
     checkpoint(ps, notify)
     save_json(PSTATE, ps)
 

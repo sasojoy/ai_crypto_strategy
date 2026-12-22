@@ -204,27 +204,39 @@ cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
 
 **停損點：** 若 12/28 執行檢查不通過，先修程式，前向模擬的日期不重來（事先登記的開始日不變）。若到 2027-03-28 主案 A 正式判定不成立，且 B 的前向追蹤也是負的，研究紀錄的總結就是「有狂熱才有錢」：在費率回到 10% 以上之前，沒有任何備案有證據支持。
 
-### signal_monitor.py — 進場訊號（2026-12-22）
+### signal_live.py / signal_monitor.py — 即時進場訊號（2026-12-22）
 
-回答「現在能不能進場、做多還是做空、停損停利放哪」，並在時機到時用 Telegram 通知。唯讀、不下單。由 `planner.py` 每分鐘呼叫，不另外註冊排程；K 線來自 `survival_monitor.py`（每 15 分鐘），所以訊號約在收盤後 1～3 分鐘發出。
+回答「現在能不能進場、做多還是做空、停損停利放哪」，並在時機到時用 Telegram 通知。唯讀、不下單。`signal_live.py` 是常駐程式：每根 15 分 K 收盤後直接向幣安抓 BTC、ETH 的 K 線、判斷、發通知（原本靠排程要 1～3 分鐘）。歷史資料仍來自 `survival_monitor.py` 的檔案；50 幣爆量 S1 也等那個檔案，約慢 1～2 分鐘。
 
 | 訊號 | 幣 | 條件 | 停損／停利 |
 |---|---|---|---|
 | 突破＋爆量（PC、PA，大幣收益型 C、A 的進場規則） | 只有 BTC、ETH | 15 分收盤突破 24 小時（或 4 小時）高低點，且 4 小時內有 1H RSI >70／<30＋量 >2 倍同方向 | 0.5（0.75）× 日波動＝1R；停利 5R（3.35R）；停損跟在最佳收盤後 2R；最長 240（24）小時 |
 | 爆量順勢 S1（P6） | 50 幣 | BTC 費率 30 日年化 >10% 才啟用；1H 量比 > 凍結門檻；不逆套息 | 2×／4× ATR，固定不動，最長 7 天 |
 
-- **Telegram 指令**：`/now` 目前判斷與還缺的條件；`多 BTC 45600`／`空 SOL 130` 算自己那筆單的停損停利；`/help`。
-- **主動通知**：新訊號 → 成交／1 小時沒成交取消 → 停損移動（每 0.5R）→ 出場。電腦關機而錯過 1 小時以上的訊號不補發。
+- **預告**：收盤前 2 分鐘假設現在就收盤先算一次，可能成立就發 👀，沒成立會通知取消。近 180 天（1 分 K 重算）84% 會成立、抓到 88% 的訊號。
+- **Telegram 指令**（長輪詢，馬上回）：`/now` 目前判斷與還缺的條件；`多 BTC 45600`／`空 SOL 130` 算自己那筆單的停損停利；`/help`。
+- **主動通知**：新訊號 → 成交／1 小時沒成交取消 → 停損移動（每 0.5R）→ 出場。收盤後超過 5 分鐘才算出來的訊號不發（電腦關機、斷線）。
 - **成績**（`signal_backtest.py` → `signal_stats.json`，通知裡引用同一份）：BTC、ETH 2020-06～2026-12 共 1,166 筆，勝率 32%，扣手續費、滑價、資金費後平均 +0.20R（以天分群 t 2.9；隨機方向 +0.01R）；2025 起約 +0.11R，統計上分不出是不是 0。最大回撤 37R、最長連虧 19 筆。
+- **下單延遲**（`signal_delay.py` → `signal_delay.json`，1 分 K 重算；通知引用 2 分鐘那列）：收盤後 0／2／5／15 分鐘掛限價，全期每筆 +0.22／+0.19／+0.15／+0.14R，2025 起 +0.12／+0.06／+0.02／−0.01R。所以 5 分鐘內沒掛就跳過。
 - **要打折**：規則參數就是在這段歷史上挑出來的（樣本內）。同樣規則套到其他 48 幣，2025 年起 8,055 筆平均 +0.006R，等於沒有優勢，所以不對其他幣發。沒有事先登記檢定，不算研究結論；真正的驗證是上線後的紀錄。
-- **檔案**：`signal_rules.py`（規則，回測與即時共用）、`signal_monitor.py`、`signal_backtest.py`、`signal_stats.json`；狀態在 `state/signal_snapshot.json` 與 `state/planner_state.json` 的 `signals`。
+- **檔案**：`signal_rules.py`（規則，回測與即時共用）、`signal_monitor.py`（判斷與文字）、`signal_live.py`（常駐）、`signal_backtest.py`、`signal_stats.json`；狀態在 `state/signal_snapshot.json` 、`state/live_state.json`、`state/live_heartbeat.json`、`state/tg_offset.json`。
+- **排程**：每分鐘嘗試啟動，已在跑就略過，所以當掉後一分鐘內會回來；程式檔有改會自己重啟。心跳停 5 分鐘由 `planner.py` 發警告。
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+$pyw = (Resolve-Path "$repo\..\venv\Scripts\pythonw.exe").Path
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+$a = New-ScheduledTaskAction -Execute $pyw -Argument "signal_live.py" -WorkingDirectory $repo
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date -Second 10) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-SignalLive" -Action $a -Trigger $t -Settings $set
+```
 
 ### planner.py — 策略規劃台（2026-12-21）
 
 唯讀。排程 `PaperTrading-Planner` 每分鐘用 `pythonw.exe` 跑一次（不開視窗）：
 
 - **儀表板** `state/planner.html`：市場狀態（BTC 價格、資金費率 30 日年化與 10% 閘門、7 日波動對一年中位）、五組交易員每場挑戰的資金條、備案 A～D 現況（會查本機有沒有對應排程）、決策日程，加上情境試算器。模擬盤狀態一更新就重建。
-- **Telegram**（只回應 `.env` 的 `TELEGRAM_CHAT_ID`）：傳 `/status` 收到模擬盤文字摘要和整頁儀表板檔；進場判斷用 `/now`（見上一節）。
+- **Telegram**（由 `signal_live.py` 收訊息，只回應 `.env` 的 `TELEGRAM_CHAT_ID`）：傳 `/status` 收到模擬盤文字摘要和整頁儀表板檔；進場判斷用 `/now`（見上一節）。
 - **提醒**（只在變化時）：費率閘門開／關、模擬盤停擺／恢復、2026-12-28 台北 09:00 起自動跑 `survival_checkpoint.py --until 2026-12-27` 並發結論、2027-03-28 正式判定日。
 - **情境試算器**：資料是 `planner_backtest.json`（`build_planner_data.py` 從 `scripts/survival/*/wf_*.json` 整理，五組的平均值已核對研究紀錄）。手機版是 claude.ai 上的私人 artifact「策略規劃台」，用 `planner.py --artifact DIR` 產生。
 
