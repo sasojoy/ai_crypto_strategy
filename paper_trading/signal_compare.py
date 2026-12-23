@@ -30,6 +30,28 @@ OUT = os.path.join(M.STATE, 'signal_compare.json')
 CSV = os.path.join(M.STATE, 'signal_compare.csv')
 ONEM = os.path.join(M.STATE, 'signal_compare_1m.json')
 
+# 判定線（2026-12-23 訂，之後不改）。用 2025-01～2026-12 的每日 R 以週為區塊重抽 2 萬次：
+#   停損線 = 策略維持 2025 年以來水準時，累計 R 的 5% 分位；跌破代表連那個水準都不如。
+#   確認線 = 完全沒有優勢（同樣波動、平均歸零）時的 95% 分位；超過代表不太像運氣。
+# 只在 CHECK 這三天判定（天天看、天天判會把誤判率灌大），其他時候只顯示位置。兩條線中間 = 還分不出來。
+# 歷史是「收盤當下掛單」算的，這裡拿 R2（晚 2 分鐘）去比，略偏嚴格。
+LINES = {'5R': {0: (0, 0), 30: (-12.4, 17.5), 91: (-20.9, 29.8), 182: (-27.7, 41.5), 365: (-32.6, 57.7)},
+         '雙順': {0: (0, 0), 30: (-6.2, 13.8), 91: (-8.8, 23.8), 182: (-6.9, 32.5), 365: (1.6, 44.7)}}
+CHECK = (91, 182, 365)         # 2027-03-23、2027-06-22、2027-12-22
+
+
+def lines(v, days):
+    """(停損線, 確認線)；30 天內照根號時間縮放（雜訊隨根號時間長大），超過 365 天就停在 365 天的值。"""
+    k = sorted(LINES[v])
+    if days < 30:
+        return tuple(LINES[v][30][i] * (max(days, 0) / 30) ** 0.5 for i in (0, 1))
+    return tuple(float(np.interp(min(days, k[-1]), k, [LINES[v][d][i] for d in k])) for i in (0, 1))
+
+
+def verdict(v, days, total):
+    lo, hi = lines(v, days)
+    return '跌破停損線' if total < lo else '超過確認線' if total > hi else '兩線之間'
+
 
 @contextlib.contextmanager
 def variant(name):
@@ -147,7 +169,14 @@ def text(res):
         r = s['R2']
         L.append(f"・{v}：結束 {r['n']} 筆、賺 {r['wins']} 筆，總計 {r['total']:+.2f}R，最大回撤 {r['max_dd']:.1f}R；進行中 {s['open']} 筆"
                  + (f"（{s['missing_1m']} 筆還缺 1 分 K）" if s['missing_1m'] else ''))
-    L += ['以收盤後 2 分鐘掛單計算。', f"資料到台北 {M.tw(res['last_ms'])}。差距要很久才看得出來，中途只看不判。"]
+    days = (res['last_ms'] - res['start_ms']) / 86400e3
+    nxt = next((c for c in CHECK if c > days), None)
+    L.append(f'判定線（第 {days:.0f} 天）：')
+    for v in LINES:
+        lo, hi = lines(v, days)
+        L.append(f"・{v}：停損 {lo:+.1f}R／確認 {hi:+.1f}R，目前 {res['sides'][v]['R2']['total']:+.2f}R → {verdict(v, days, res['sides'][v]['R2']['total'])}")
+    L.append(f"下次正式判定：台北 {time.strftime('%Y-%m-%d', time.gmtime(res['start_ms'] / 1000 + nxt * 86400 + 8 * 3600))}（第 {nxt} 天）。" if nxt else '三次正式判定都已過。')
+    L += ['以收盤後 2 分鐘掛單計算。', f"資料到台北 {M.tw(res['last_ms'])}。判定只在正式判定日做，其他時候只看位置。"]
     return '\n'.join(L)
 
 
