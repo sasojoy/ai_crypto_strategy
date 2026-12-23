@@ -10,6 +10,7 @@
        多 BTC 45600   自己開的單，算停損停利（空同理，任何幣安永續幣種）
        /status  模擬盤文字摘要 + 儀表板 HTML 檔（手機點開就是整頁）
        /compare 背景對照（5R、10R、順勢、雙順，signal_compare.py）目前的結果
+       /crowd   備案 C（散戶多空比擁擠→做空 5 天，crowd_short_monitor.py）的前向紀錄
        /help    指令說明
   3. 決策提醒（只在有變化時發，平常安靜）：
        * BTC 資金費率 30 日年化跨過 10%（研究的「狂熱閘門」，備案 D 的開關）
@@ -293,7 +294,8 @@ def send_page():
 HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
         '多 BTC 45600　自己開的單，算停損停利（做空打「空」）\n'
         '/status　十天挑戰模擬盤與儀表板\n'
-        '/compare　5R、10R、只做順勢、雙順的背景對照\n\n'
+        '/compare　5R、10R、只做順勢、雙順的背景對照\n'
+        '/crowd　備案 C：散戶多空比擁擠後做空的紀錄\n\n'
         '不用一直查：BTC、ETH 出現進場訊號會主動通知，之後停損要移、該出場也會通知。')
 OWN = re.compile(r'^(多|空|做多|做空|long|short)\s*([a-z0-9]+?)\s+([\d,]*\.?\d+)$')
 
@@ -309,6 +311,9 @@ def reply(text):
     elif cmd in ('/compare', 'compare', '對照'):
         from signal_compare import OUT, text as compare_text
         send(compare_text(load_json(OUT, None)))
+    elif cmd in ('/crowd', 'crowd', '擁擠'):
+        from crowd_short_monitor import OUT as CROWD, text as crowd_text
+        send(crowd_text(load_json(CROWD, None)))
     elif own and float(own[3].replace(',', '')) > 0:
         send(sig.frame_text(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None)))
     elif text:
