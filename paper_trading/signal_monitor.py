@@ -24,6 +24,8 @@ W0 = 1735689600000            # 2025-01-01 UTC
 STEP = R.STEP_MS
 COINS = ('BTC', 'ETH')
 LATE_MS = 5 * 60 * 1000        # 收盤後超過 5 分鐘就不追：2025 年起的優勢到這裡幾乎沒了（signal_delay.py）
+TREND_BARS = 2880              # 30 天；只標示、不影響訊號
+TREND3_BARS = 288              # 3 天
 DIR = {1: '做多', -1: '做空'}
 WHY = {'SL': '碰到停損', 'TP': '到停利', 'TIME': '到期出場'}
 
@@ -54,11 +56,28 @@ def load_bars():
 
 
 # ------------------------------------------------------------------------------------------ 計算
-def plan(p):
-    """一筆 BTC/ETH 訊號 → 可以直接照做的數字。"""
+def trend30(C, t):
+    """第 t 根收盤比 30 天前漲跌多少；資料不夠回傳 None。"""
+    r = C[t] / C[t - TREND_BARS] - 1 if t >= TREND_BARS else np.nan
+    return float(r) if np.isfinite(r) else None
+
+
+def trend3(C, t):
+    """第 t 根之前 3 天（288 根收盤）回歸線的漲跌幅；資料不夠回傳 None。"""
+    if t < TREND3_BARS:
+        return None
+    y = np.asarray(C[t - TREND3_BARS:t], dtype=float)
+    if not np.isfinite(y).all():
+        return None
+    x = np.arange(TREND3_BARS) - (TREND3_BARS - 1) / 2
+    return float((x * y).sum() / (x * x).sum() * TREND3_BARS / y.mean())
+
+
+def plan(p, C):
+    """一筆 BTC/ETH 訊號 → 可以直接照做的數字。C = 該幣的 15m 收盤價。"""
     b, d = R.BIG[p['rule']], p['d']
     return dict(key=f"{p['coin']}-{close_ms(p['t'])}", coin=p['coin'], rule=p['rule'], rname=b['name'], d=d, status=p['status'],
-                signal_ms=close_ms(p['t']), expiry_ms=close_ms(p['expiry']), entry=p['lim'], sl=p['sl'], sl0=p['sl0'],
+                trend30=trend30(C, p['t']), trend3=trend3(C, p['t']), signal_ms=close_ms(p['t']), expiry_ms=close_ms(p['expiry']), entry=p['lim'], sl=p['sl'], sl0=p['sl0'],
                 tp=p['tp'], tp_r=b['tp'], dist=p['dist'], trail=b['trail'],
                 fill_ms=close_ms(p['fill']) if 'fill' in p else None,
                 time_ms=close_ms(p['fill'] + b['hold'] - 1) if 'fill' in p else None, hold_h=b['hold'] / 4,
@@ -99,7 +118,8 @@ def compute(D=None, T=None, SYMS=None, extra=None):
         done = [p for p in mine if p['status'] == 'CLOSED'][-5:]
         coins[c] = dict(price=C[-1], sigd=float(S['sigd'][-1, j]), hi4=H[-16:].max(), lo4=L[-16:].min(), hi1=H[-96:].max(), lo1=L[-96:].min(),
                         rsi=float((100 - 100 / (1 + up / dn)).iloc[-1]), vr=float((hv / hv.shift(1).rolling(20).mean()).iloc[-1]),
-                        conf=int(S['conf_rsivol'][-1, j]), cur=plan(cur) if cur else None, recent=[plan(p) for p in done])
+                        conf=int(S['conf_rsivol'][-1, j]), trend30=trend30(C, len(C) - 1), trend3=trend3(C, len(C) - 1),
+                        cur=plan(cur, C) if cur else None, recent=[plan(p, C) for p in done])
     s1 = []
     if g > R.GATE:
         cj = json.load(open(os.path.join(os.path.dirname(HERE), 'scripts', 'forward_frozen_cutoffs.json')))
@@ -109,7 +129,8 @@ def compute(D=None, T=None, SYMS=None, extra=None):
                 px = float(A['C'][i * 4 + 3, j])
                 s1.append(dict(key=f'S1-{SYMS[j]}-{close_ms(i * 4 + 3)}', coin=SYMS[j].replace('USDT', ''), d=d, entry=px,
                                sl=px - d * 2 * a, tp=px + d * 4 * a, vr=vr, signal_ms=close_ms(i * 4 + 3)))
-    tail = [plan(p) for p in trades if p['t'] > T - 1200]      # 夠涵蓋最長持倉 960 根
+    px = {c: D['C'][:, j].astype(float) for j, c in enumerate(COINS)}
+    tail = [plan(p, px[p['coin']]) for p in trades if p['t'] > T - 1200]      # 夠涵蓋最長持倉 960 根
     return dict(last_ms=close_ms(T - 1), ann30=g, coins=coins, s1=s1, tail=tail)
 
 
@@ -126,6 +147,20 @@ def record_line(st=None):
             f"曾連虧 {st['streak']} 筆。")
 
 
+def trend_line(p):
+    """順或逆 30 天趨勢。回測（收盤後 2 分鐘掛單）：順勢全期 +0.36R、2025 起 +0.28R；逆勢 -0.17R、-0.41R。"""
+    r, s = p.get('trend30'), p.get('trend3')
+    if r is None or s is None:
+        return '趨勢：資料不夠，無法判斷'
+    a, b = r * p['d'] >= 0, s * p['d'] >= 0       # 兩個都順 +0.47R（2025 起 +0.45R）；都逆 -0.33R（-0.57R）；一順一逆約 0（-0.3R）
+    num = f"30 天 {r:+.1%}、3 天 {s:+.1%}"
+    if a and b:
+        return f"✔ 順 30 天也順 3 天趨勢（{num}）：回測中優勢集中在這類單"
+    if not a and not b:
+        return f"⚠ 逆 30 天也逆 3 天趨勢（{num}）：回測中這類單平均是虧的，可以考慮跳過（還沒用新資料證實）"
+    return f"△ {'順 30 天、逆 3 天' if a else '逆 30 天、順 3 天'}趨勢（{num}）：回測中這類單沒有優勢（還沒用新資料證實）"
+
+
 def order_lines(p):
     d = p['d']
     L = [f"進場：掛限價 {fmt(p['entry'])}（台北 {tw(p['expiry_ms'])[6:]} 前沒成交就取消，不要追）",
@@ -138,12 +173,12 @@ def order_lines(p):
 
 
 def msg_new(p):
-    return '\n'.join([f"🔔【進場訊號】{p['coin']} {DIR[p['d']]}", f"原因：{p['rname']}，且 4 小時內有 RSI 極端＋爆量確認", '', *order_lines(p), '',
+    return '\n'.join([f"🔔【進場訊號】{p['coin']} {DIR[p['d']]}", f"原因：{p['rname']}，且 4 小時內有 RSI 極端＋爆量確認", trend_line(p), '', *order_lines(p), '',
                       '數量 = 這筆願意虧的金額 ÷ 停損距離。', record_line()])
 
 
 def msg_early(p, close):
-    return '\n'.join([f"👀【準備】{p['coin']} 可能{DIR[p['d']]}，{tw(close)[6:]} 收盤才確定", '先打開交易所，還不要下單。暫定數字：',
+    return '\n'.join([f"👀【準備】{p['coin']} 可能{DIR[p['d']]}，{tw(close)[6:]} 收盤才確定", trend_line(p), '先打開交易所，還不要下單。暫定數字：',
                       f"進場 {fmt(p['entry'])}｜停損 {fmt(p['sl'])}｜停利 {fmt(p['tp'])}",
                       '收盤後會馬上通知成立或取消（過去約 84% 會成立）。'])
 
@@ -172,13 +207,15 @@ def now_text(s, live=None):
             if time.time() * 1000 > p['signal_ms'] + LATE_MS:
                 L.append(f"🟠 {c} {fmt(px)}：{tw(p['signal_ms'])[6:]} 出過{DIR[p['d']]}訊號，已超過 5 分鐘，還沒掛單的就跳過。已掛的 {fmt(p['entry'])} 留到 {tw(p['expiry_ms'])[6:]}")
             else:
-                L += [f"🟢 {c} {fmt(px)}：可以{DIR[p['d']]}（{p['rname']}）", *order_lines(p)]
+                L += [f"🟢 {c} {fmt(px)}：可以{DIR[p['d']]}（{p['rname']}）", trend_line(p), *order_lines(p)]
         elif p:
             r = p['d'] * (px - p['entry']) / p['dist']
             L += [f"🟡 {c} {fmt(px)}：訊號{DIR[p['d']]}進行中，目前 {r:+.1f}R。沒跟到的不要現在追",
-                  f"進場 {fmt(p['entry'])}（{tw(p['fill_ms'])}）｜停損現在在 {fmt(p['sl'])}｜停利 {fmt(p['tp'])}｜最晚 {tw(p['time_ms'])} 出場"]
+                  f"進場 {fmt(p['entry'])}（{tw(p['fill_ms'])}）｜停損現在在 {fmt(p['sl'])}｜停利 {fmt(p['tp'])}｜最晚 {tw(p['time_ms'])} 出場", trend_line(p)]
         else:
-            L += [f"⚪ {c} {fmt(px)}：不進場，等訊號（1 小時 RSI {m['rsi']:.0f}，量 {m['vr']:.1f} 倍）", *need_text(c, m)]
+            L += [f"⚪ {c} {fmt(px)}：不進場，等訊號（1 小時 RSI {m['rsi']:.0f}，量 {m['vr']:.1f} 倍）",
+                  *([f"30 天 {m['trend30']:+.1%}（順勢是{DIR[1 if m['trend30'] > 0 else -1]}）、3 天 {m['trend3']:+.1%}（順勢是{DIR[1 if m['trend3'] > 0 else -1]}）"]
+                    if m.get('trend30') and m.get('trend3') else []), *need_text(c, m)]
     L.append('')
     if s['ann30'] > R.GATE:
         L.append(f"其他幣：BTC 費率年化 {s['ann30']:.1%} > 10%，爆量訊號啟用中"

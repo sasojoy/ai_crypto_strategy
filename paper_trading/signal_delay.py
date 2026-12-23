@@ -8,9 +8,6 @@ import numpy as np,pandas as pd,requests
 from concurrent.futures import ThreadPoolExecutor
 import signal_backtest as B, signal_rules as R
 HERE=os.path.dirname(os.path.abspath(__file__))
-D,ix=B.cache(); D2,ix2=B.store()
-Q=[(q,D,ix) for q in R.run_big(D)]+[(q,D2,ix2) for q in R.run_big(D2) if ix2[q['t']]>ix[-1]]
-Q=[x for x in Q if x[0]['status']!='PENDING' and x[0]['status']!='OPEN']
 def get(x):
     q,d,i=x; st=int((i[q['t']]+pd.Timedelta(minutes=15)).timestamp()*1000)
     for k in range(6):
@@ -20,13 +17,6 @@ def get(x):
             r.raise_for_status(); a=np.array([[float(v) for v in w[:5]] for w in r.json()]); 
             return a[:,1:] if len(a)==60 and a[0,0]==st else None
         except Exception: time.sleep(2)
-f=os.path.join(B.ROOT,'data','backtest_cache','signal_1m.pkl')
-if os.path.exists(f): M=pickle.load(open(f,'rb'))
-else:
-    with ThreadPoolExecutor(4) as e: M=list(e.map(get,Q))
-    pickle.dump(M,open(f,'wb'))
-assert len(M)==len(Q),'訊號數變了，刪掉 signal_1m.pkl 重跑'
-print('signals',len(Q),'missing 1m',sum(m is None for m in M))
 SL=0.0003
 def sim(x,m,k,mode):
     q,D,i=x; j=('BTC','ETH').index(q['coin']); d,t,lim,dist,b=q['d'],q['t'],q['lim'],q['dist'],R.BIG[q['rule']]
@@ -57,12 +47,25 @@ def sim(x,m,k,mode):
         best=max(best,C[u]) if d>0 else min(best,C[u]); tr=best-d*b['trail']*dist
         if d*(C[u]-tr)>0: sl=max(sl,tr) if d>0 else min(sl,tr)
         if u-fb+1>=b['hold']: return out(C[u]*(1-d*SL),R.TAKER,u)
-RES={}
-def rep(lab,r):
-    s=pd.DataFrame(dict(t=[x[2][x[0]['t']] for x in Q],r=r)); n0=len(s); s=s.dropna(); 
-    RES[lab.strip()]=dict(all=B.desc(s),recent=B.desc(s[s.t.dt.year>=2025]))
-    print(f'{lab:12s} no-fill {n0-len(s):4d}',B.desc(s),'| 25-26',B.desc(s[s.t.dt.year>=2025]))
-rep('base15m',[x[0].get('R') for x in Q])
-for mode in('lim','mkt'):
-    for k in(0,1,2,3,5,10,15): rep(f'{mode} +{k}m',[None if m is None else sim(x,m,k,mode) for x,m in zip(Q,M)])
-json.dump(RES,open(os.path.join(HERE,'signal_delay.json'),'w',encoding='utf-8'),ensure_ascii=False,indent=1)
+def main():
+    D,ix=B.cache(); D2,ix2=B.store()
+    Q=[(q,D,ix) for q in R.run_big(D)]+[(q,D2,ix2) for q in R.run_big(D2) if ix2[q['t']]>ix[-1]]
+    Q=[x for x in Q if x[0]['status']!='PENDING' and x[0]['status']!='OPEN']
+    f=os.path.join(B.ROOT,'data','backtest_cache','signal_1m.pkl')
+    if os.path.exists(f): M=pickle.load(open(f,'rb'))
+    else:
+        with ThreadPoolExecutor(4) as e: M=list(e.map(get,Q))
+        pickle.dump(M,open(f,'wb'))
+    assert len(M)==len(Q),'訊號數變了，刪掉 signal_1m.pkl 重跑'
+    print('signals',len(Q),'missing 1m',sum(m is None for m in M))
+    RES={}
+    def rep(lab,r):
+        s=pd.DataFrame(dict(t=[x[2][x[0]['t']] for x in Q],r=r)); n0=len(s); s=s.dropna(); 
+        RES[lab.strip()]=dict(all=B.desc(s),recent=B.desc(s[s.t.dt.year>=2025]))
+        print(f'{lab:12s} no-fill {n0-len(s):4d}',B.desc(s),'| 25-26',B.desc(s[s.t.dt.year>=2025]))
+    rep('base15m',[x[0].get('R') for x in Q])
+    for mode in('lim','mkt'):
+        for k in(0,1,2,3,5,10,15): rep(f'{mode} +{k}m',[None if m is None else sim(x,m,k,mode) for x,m in zip(Q,M)])
+    json.dump(RES,open(os.path.join(HERE,'signal_delay.json'),'w',encoding='utf-8'),ensure_ascii=False,indent=1)
+
+if __name__=='__main__': main()
