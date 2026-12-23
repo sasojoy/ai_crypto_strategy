@@ -1,0 +1,291 @@
+# Paper-Trading Monitors
+
+Standalone, read-only monitors built on the research-validated candidates (see `RESEARCH_FINDINGS.md`, `DEPLOYMENT_RISK_ASSESSMENT.md`). **None of them ever places a real order** — they only fetch public market data and simulate trades on paper (or, for `threshold_report.py`, just report status), logging results and sending Telegram notifications so you can decide whether to replicate a signal manually with real capital.
+
+**Nicknames (2026-09-19, revised same day after the first pass — 基準版/強化版/穩健版 — read as meaningless marketing labels rather than describing what each one actually does)**, so the version numbers don't have to be memorized — used in Telegram message titles and `threshold_report.py`'s holdings overview for the 3 currently-active monitors. Named after the ONE mechanical difference from v1 each one has, not a vague quality judgment:
+
+| Version | Nickname | What it actually does |
+|---|---|---|
+| v1 | **整點版** | Waits for the 1H bar to close, then enters — flat 2% risk per trade. The original locked spec, unchanged since the start; everything else is compared against it |
+| v7 | **提早進場+重倉版** | Enters the INSTANT price touches the trigger within the still-forming hour (doesn't wait for the bar to close) AND sizes each trade 1%-3% by how strong the trend (ADX) is — the stronger the trend, the bigger the position |
+| v8 | **快停利版** | Same timing as v1 (waits for the bar to close), but the take-profit target is closer (1.5:1 reward:risk instead of 2:1) — wins more often, each win is smaller |
+
+v2/v3/v4/v5/v6 are currently paused (see "Scheduling" below) and don't have nicknames assigned; if any is re-enabled, give it one at that point.
+
+- `momentum_monitor.py` — RSI(14) oversold/overbought momentum-continuation + volume-tercile confirmation (locked spec, `dev_momentum_continuation.py`).
+- `momentum_monitor_v2.py` — **PAUSED (2026-09-19, scheduled task disabled, not deleted)** in favor of v7/v8 below — same locked entry/exit rules, plus two EXPERIMENTAL, never-holdout-validated additions: 1-minute SL/TP polling and a trend-following pyramid add. Its own separate state files, doesn't affect v1's track record. The pyramid-add leg open at pause time was discarded (not counted in `cumulative_pnl_pct`/`n_closed_legs`, no trades-log row) per the user's explicit instruction, rather than left open indefinitely — see "Scheduling" below.
+- `momentum_monitor_v3.py` — same locked entry/exit rules, replaces "wait for the hour to close" with a real-time ANTICIPATORY ENTRY: solves for the RSI-cross threshold price from the last closed bar's Wilder state, polls 1-minute bars, and enters the instant price touches it AND a real-time volume projection clears a separately-calibrated causal cutoff (`thresholds.json`'s `..._causal_by_symbol`). Once the entry hour actually closes, re-checks the REAL volume ratio against the existing (non-causal) cutoff and immediately closes the position if it doesn't hold up (`VOL_UNCONFIRMED`). Dev-window backtested (six rounds of bug-hunting — two look-ahead bugs and a volume-cutoff calibration mismatch found and fixed along the way): n=6,139, PF 1.51, +387.23%/yr vs v1's +79.79%/yr. **HOLDOUT-VALIDATED, WEAK/MARGINAL (2026-09-17, corrected 2026-09-19)**: the first holdout run was invalidated by a mispricing bug (see below) — corrected, it scored n=565 (2.53x a same-window v1-style baseline's n=223) with win_rate 37.9%/PF 1.06 vs the baseline's 35.9%/0.98, only a thin edge, with BTC/NEAR net negative under v3 despite being positive under the baseline — see `RESEARCH_FINDINGS.md`. **Bug fixed (2026-09-19)**: `detect_entry()` used to solve a threshold on a side RSI had already crossed in a prior hour (e.g. a long threshold below the current price once RSI had been >70 for hours), letting the next candle "touch" it trivially — affected 37.5% of live trades and 27.7% of the first holdout run before the fix (a "fresh cross only" guard, matching `find_triggers()`). A separate real-time early-volume-rejection refinement was tested and found dev-window neutral (not implemented — see v3's own docstring). No pyramid add (kept isolated from v2's experiment so results can be attributed to one mechanism at a time). Its own state files, doesn't affect v1/v2's track records.
+- `funding_monitor.py` — delta-neutral funding-rate carry, conditional variant (locked spec, `dev_funding_carry.py`), BTC + ETH only per the deployment risk assessment's recommendation.
+- `momentum_monitor_v4.py` — **PAUSED (2026-09-19, scheduled task disabled, not deleted)** — superseded for further exploration by v8's 1.5:1 candidate below, though v4's own 2:1-wider-stop numbers were never disproven, just no longer the active research focus. EXPERIMENTAL, added 2026-09-11. Same locked entry/exit rules and same "wait for the bar to close" timing as v1 (no pyramid, no anticipatory entry) — the ONLY change is wider SL/TP: 2.5x/5.0xATR instead of v1's locked 2.0x/4.0xATR, same 2:1 reward:risk ratio. Motivated by the user asking about the locked spec's low (~40%) win rate: dev-window testing (`RESEARCH_FINDINGS.md` "v4 探索", `scripts/dev_momentum_v4_wider_stop.py`) found this widening gives a modest, consistent improvement (PF 1.22→1.27, annualized +82→+98%/yr, more quarters PF>1, lower concentration, no metric worse) by reducing noise-driven stop-outs — NOT by raising win rate much (40.6%→41.3%). A separate idea (moving the stop to breakeven once ahead — `scripts/dev_momentum_v4_lock_profit.py`) was tested first and found to be a severe net-negative (64.5% of would-be TP winners got diverted to breakeven) because this strategy's real winners routinely retrace before their move; that mechanism was rejected, not built into any monitor. v4 is dev-window-only, NOT holdout-validated — its own state files (`momentum_v4_state.json`/`momentum_v4_trades_log.csv`), doesn't affect v1/v2/v3's track records.
+- `momentum_monitor_v5.py` — **PAUSED (2026-09-19, scheduled task disabled, not deleted)** — its vol-ratio-scaled risk idea was superseded by v6's ADX-scaled risk, which is now the one carried into v7. EXPERIMENTAL, added 2026-09-14. Same locked entry/exit rules, timing, and SL/TP (2.0x/4.0xATR) as v1 — the ONLY change is per-trade RISK SIZING: instead of a flat 2% of reference capital, risk scales 1%-3% (averaging back to ~2%) with how far a trade's volume ratio sits above its symbol's top-tercile cutoff, using a second calibrated anchor (`vol_ratio_p99_within_tercile_by_symbol` in `thresholds.json`) as the upper end of the scale. Motivated by this research line's own earlier finding that volume ratio at the trigger positively correlates with trade P&L — this acts on that gradient instead of only using it as a binary pass/fail gate. Dev-window testing (`RESEARCH_FINDINGS.md` "風險%與量能比連動", `scripts/dev_momentum_vol_scaled_risk.py`) found PF 1.22→1.24, annualized +82.3→+89.9%/yr, more quarters PF>1, at the cost of slightly higher concentration (2.4%→3.3%, still healthy) since strong signals now carry more weight; win rate is unchanged by design (this doesn't touch which trades win, only how much is risked). Dev-window-only, NOT holdout-validated, and NOT tested combined with v4's wider stop (a separate, untested combination) — its own state files (`momentum_v5_state.json`/`momentum_v5_trades_log.csv`), doesn't affect v1/v2/v3/v4's track records.
+- `momentum_monitor_v6.py` — EXPERIMENTAL, added 2026-09-14. Same locked entry/exit rules, timing, and SL/TP (2.0x/4.0xATR) as v1 — the ONLY change is per-trade RISK SIZING: instead of a flat 2%, risk scales 1%-3% (averaging back to ~2%) with each trade's Wilder ADX(14) trend strength, using two calibrated anchors (`adx_p1_within_tercile_by_symbol` / `adx_p99_within_tercile_by_symbol` in `thresholds.json`, since ADX has no natural floor of its own to anchor to unlike v5's vol_ratio). Motivated by live paper-trading data (2026-09-09~14) confirming the user's suspicion that this strategy struggles in choppy markets — v1-v4 all underperformed their backtested win rates during a week ADX showed ETH/NEAR spent 81-85% of the time below 25 (genuinely choppy). A first fix attempt, a binary ADX>=25 skip gate, was net-negative (see v4-era `dev_momentum_adx_trend_filter.py` entry above/`RESEARCH_FINDINGS.md`); this scales size down in chop instead of skipping the trade, so trade count doesn't collapse. Dev-window testing (`scripts/dev_momentum_adx_scaled_risk.py`, "rank" mode) found PF 1.22→1.24, annualized +82.3→+88.1%/yr, same 19/24 quarters PF>1, concentration 2.4%→3.4% — a cruder fixed-anchor version looked better at first (+92.9%/yr) but that was partly illusory (avg risk crept to 2.12%, not exactly 2%); the rank-based version deployed here is the fair comparison. **HOLDOUT-VALIDATED** (2026-09-14, `scripts/holdout_v6_adx_scaled_risk.py`, this project's 2nd-ever use of the one-shot holdout window, at the user's explicit request): on 222 out-of-sample holdout candidates, ADX-scaled risk scored PF 1.13/compounded +29.76% vs the same trades' flat-2% baseline PF 1.04/+1.74% — the dev-window improvement replicated out of sample. Same thin-margin, mixed-by-symbol character as the original locked-spec holdout pass (BTC/NEAR positive, ETH/AVAX negative, SOL marginal). NOT tested combined with v4 or v5 (each a separate, untested combination) — its own state files (`momentum_v6_state.json`/`momentum_v6_trades_log.csv`), doesn't affect v1-v5's track records.
+- `momentum_monitor_v7.py` — added 2026-09-19, DEV-WINDOW-VALIDATED ONLY (not holdout-validated). Combines v3's real-time anticipatory-entry mechanism (fresh-cross-guard-fixed) with v6's ADX-scaled risk sizing (1%-3%, same formula/anchors) — the ONE combination out of several tested on 2026-09-19 that showed a clean, consistent improvement: on v3's own trigger population, PF 1.11→1.15, total return +468.6%→+620.4%, quarterly PF>1 19/24→20/24, and — notably — ALL 5 symbols individually improved, including v3's weakest (BTC: -59.3→-12.8). See `scripts/dev_momentum_v3_plus_v6.py` and `RESEARCH_FINDINGS.md`. Its own state files (`momentum_v7_state.json`/`momentum_v7_trades_log.csv`/`momentum_v7_decision_log.csv` — the last one added 2026-09-26, a durable record of every signal found and whether it was entered or skipped for portfolio-risk-budget reasons, mirroring `live_trading/live_v7.py`'s own decision log so the two can be compared directly), doesn't affect v1-v6's track records.
+- `momentum_monitor_v8.py` — added 2026-09-19, DEV-WINDOW-VALIDATED ONLY (not holdout-validated). Same locked entry/exit rules and timing as v1 (classic closed-bar entry, flat 2% risk, NOT ADX-scaled) — the ONLY change is a tighter TP: 3.0xATR instead of v1's 4.0xATR (SL stays 2.0xATR), i.e. reward:risk compressed from 2:1 to 1.5:1. Motivated by the user questioning the ~40% win rate; tested honestly against this research line's own prior finding that trying to raise win rate via a moving-to-breakeven stop was a proven disaster (PF collapsed to 0.06-0.67) — this is a different, from-entry-fixed-TP mechanism, and the user explicitly accepted the real trade-off it showed: same PF (1.22), meaningfully higher win rate (40.6%→47.8%), BETTER quarterly stability (19/24→22/24), at the cost of ~13% lower annualized return. See `scripts/dev_momentum_tighter_tp.py` and `RESEARCH_FINDINGS.md`. Also tested combined with v6's ADX-scaled risk and with v3's anticipatory entry — both combinations were found NOT worth it (weaker/no extra stability gain), so v8 stays on the classic v1 entry mechanism, undecorated. Its own state files (`momentum_v8_state.json`/`momentum_v8_trades_log.csv`), doesn't affect v1-v7's track records.
+- `threshold_report.py` — NOT a monitor, doesn't open/close any position; only READS (never writes) the other monitors' state files. Runs hourly (`PaperTrading-ThresholdReport` below) and sends TWO separate Telegram messages, kept apart because they answer different questions:
+  1. **`📊 【入場門檻快報】`** (2026-09-09) — reuses `momentum_monitor_v3.py`'s RSI-threshold math (`threshold_price()`) and live-price fetch to compute, for all 5 symbols, the exact price that would push this still-forming hour's RSI to 70 (`thr_long`, the LONG-entry trigger — momentum continuation, NOT mean reversion, so touching the *upper* threshold with volume confirmation means "go long, expect the breakout to continue," not "short the top") or to 30 (`thr_short`, the SHORT-entry trigger). Sorts by whichever threshold each symbol is closest to right now and reports only the nearest 2, so you don't get all 5 every run. Each of those 2 also gets a `⚠️ 目前已持倉: v1(空)、v3(空)` / `目前無持倉` line so a threshold reading for a symbol you already hold doesn't read like a brand-new signal is imminent — the threshold math itself doesn't know about existing positions or any monitor's cooldown, it's purely "what price would flip RSI right now."
+  2. **`📂 【持倉總覽】`** (2026-09-11, `load_all_legs()`/`build_holdings_message()`) — EVERY currently open leg across v1-v8 (v2's pyramid add, if any, listed as its own leg), with entry price/SL/TP/current price for each, grouped by symbol. Added because message 1 only ever surfaces a held symbol if it's *also* one of the 2 nearest to a new threshold that hour — a held symbol sitting quietly mid-range between its SL and TP would never appear in message 1 at all.
+- `watchdog.py` — NOT a trading monitor, added 2026-09-09 after the battery-setting incident below. Runs every 15 minutes and inspects (never touches trading state) all 8 `PaperTrading-*` scheduled tasks: flags a nonzero `LastTaskResult` (the script itself errored), flags+auto-heals staleness (a task more than 2.5x its own interval since its last run gets `Start-ScheduledTask`'d immediately to catch up) and its one known root cause (`DisallowStartIfOnBatteries`/`StopIfGoingOnBatteries` left `True` gets reset to `False`), flags a task that no longer exists, and flags (but never auto-kills) a task stuck in the `Running` state well past its interval — that judgment call is left to you. A freshly-registered task that has never fired yet reports Task Scheduler's sentinel "never run" timestamp (not null) instead of a real one; treating that as a real age caused a false staleness alert the day v4 was registered (fixed 2026-09-11 — staleness is now skipped whenever `LastTaskResult` is the "has not run yet" code, regardless of what `LastRunTime` says). Silent on a clean run; only messages Telegram when it finds or fixes something, to keep notification volume down. See "Scheduling" below for its own task registration.
+
+## Bootstrapping this on a NEW machine (e.g. to run 24/7 somewhere other than where this was developed)
+
+**Moving an already-running setup to another machine (keeping its state and scheduled tasks)? Follow `MIGRATION.md` at the repo root instead of this section.**
+
+This code lives on the `paper-trading-monitors` git branch, not `main`. On the new machine:
+
+```powershell
+git clone https://github.com/sasojoy/ai_crypto_strategy.git
+cd ai_crypto_strategy
+git checkout paper-trading-monitors
+
+python -m venv venv
+venv\Scripts\pip install -r requirements.txt
+```
+
+Then, before running anything:
+1. **Create a `.env` file at the repo root** (same folder as `requirements.txt`, NOT inside `paper_trading/`) with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. This file is intentionally not in git (it's a credential); copy it over from wherever it already exists (the machine this was developed on), don't retype it from memory, and never commit it. Without it, both monitors still run and log to the console / CSV files, they just won't message you.
+2. Run each monitor once by hand from inside `paper_trading/` (`..\venv\Scripts\python.exe momentum_monitor.py`, then `momentum_monitor_v2.py`, then `momentum_monitor_v3.py`, then `funding_monitor.py`) to confirm they complete with no errors and print "Run complete". The very first run on a fresh machine has no prior state, so each will print a "first run, baseline set" message and won't open any paper positions yet or send a Telegram message — that's expected, not a bug; state accumulates fresh on this machine from here on (it's not shared with any other machine already running these).
+3. Only after that, register the scheduled tasks -- see "Scheduling" below.
+
+## Calibration
+
+`momentum_monitor.py`/`momentum_monitor_v2.py`/`momentum_monitor_v3.py` need `thresholds.json` (already committed, generated from data through 2026-09-08) -- a PER-SYMBOL volume-ratio top-tercile cutoff for each of the 5 symbols (a single pooled cutoff was found to screen BTC far more leniently than the altcoins, since BTC's volume-ratio distribution runs structurally higher -- see `RESEARCH_FINDINGS.md`'s 2026-09-08 audit section), plus the 5x5 daily-return correlation matrix used by the risk-budget position cap below. `thresholds.json` carries TWO cutoff sets: `vol_ratio_top_tercile_cutoff_by_symbol` (volume MA includes the bar's own volume -- correct only when evaluating an already-CLOSED bar, which is all v1/v2 ever do, and also what v3 uses for its post-close volume-confirmation checkpoint) and `vol_ratio_top_tercile_cutoff_causal_by_symbol` (volume MA excludes the current bar -- the only valid comparison for v3's real-time, still-forming-hour projection; reusing the non-causal cutoff there was tried and found to systematically under-screen by 7-13%, see `momentum_monitor_v3.py`'s docstring). Re-run `calibrate_momentum_threshold.py` every few months to keep all of this current as the market structure drifts (needs `data/backtest_cache/*_1h_full.csv`, which isn't in git -- regenerate it with `scripts/fetch_holdout_data.py` first if this machine doesn't already have it cached).
+
+## Scheduling (Windows Task Scheduler)
+
+`momentum_monitor.py`, `momentum_monitor_v4.py`, `momentum_monitor_v5.py`, `momentum_monitor_v6.py`, and `momentum_monitor_v8.py` should run roughly hourly (matches the 1H bar granularity). `momentum_monitor_v2.py`, `momentum_monitor_v3.py`, and `momentum_monitor_v7.py` should all run every 1-5 minutes (v2's whole point is faster SL/TP reaction; v3/v7's whole point is catching an intra-hour entry signal soon after it fires, not up to an hour later). `funding_monitor.py` should run roughly every 8 hours (matches the funding settlement cadence), though running it hourly too is harmless — it just finds nothing new most of the time. `threshold_report.py` runs hourly (a status ping, not tied to any bar close).
+
+**Paused (2026-10-17): v1 and v8 as well** (`Disable-ScheduledTask`, same reversible mechanism as below; both were flat at pause time, so nothing had to be discarded). Reason: the 5-symbol paper monitors measure the same signal as the pre-registered 50-coin forward tracker (`scripts/forward_tracker.py`, 1,500-trade verdict) but at ~25 trades/month they can never reach a verdict of their own, so they were only generating interim numbers. v7 stays on as the like-for-like comparison for `live_trading/live_v7.py` (same rules; the paper-vs-live gap is the execution-cost measurement).
+
+**Paused (2026-09-19): v2/v3/v4/v5/v6, in two rounds.** After v3+v6 (→ v7) and classic+1.5:1 (→ v8) emerged as the two best-supported next candidates (see `RESEARCH_FINDINGS.md`), the user first asked to trim observation down to v1 (reference baseline) / v3 / v6 / v7 / v8 (v2's pyramid and v5's vol-scaled risk superseded, v4's wider-stop idea subsumed by v8's tighter-TP exploration), then a second round trimmed further to just v1 / v7 / v8 -- since v7 IS v3+v6 combined, keeping v3/v6 running standalone was only useful for cross-checking that v7's improvement genuinely comes from the combination, not a hard requirement. Paused via `Disable-ScheduledTask -TaskName "PaperTrading-MomentumV2"` (and V3, V4, V5, V6) rather than deleted/unregistered, so any of them can be re-enabled (`Enable-ScheduledTask`) at any time without re-registering from scratch. `watchdog.py` was updated the same day to skip any task in the `Disabled` state entirely (otherwise its `LastRunTime` only gets older forever once paused, which would look identical to a silently-failed trigger and trip a false staleness alert). **Caveat (resolved 2026-09-19): pausing a monitor does not itself close out or resolve its in-flight positions** — a position open at pause time would otherwise just sit in `state/*.json` forever, never checked for SL/TP again. v2 (a still-open pyramid-add leg on ETH) and v4 (a still-open ETH position) each had exactly this at pause time; per the user's explicit instruction these were DISCARDED -- removed from `positions`/`open_positions` directly, with NO exit price/reason logged and NO effect on `cumulative_pnl_pct`/`n_closed(_legs)` (i.e. treated as void, not as a real closed trade at whatever price they happened to be at). v5 had no open position at pause time, so no action was needed there.
+
+**Align every hourly task's trigger to shortly after the top of the hour (e.g. `:01:00`), not whatever minute/second `Get-Date` happened to return at registration time.** v1/v4/v5/v6/funding's tasks were originally each registered at a different ad-hoc offset (`:17:44` through `:37:16`, whatever `-At (Get-Date)` returned that day) and Windows Task Scheduler repeats a task at that SAME offset every hour forever — found 2026-09-18 after the user noticed a v6 entry alert's displayed price looked unreachable in practice. v6's task ran at `:21:31` every hour, so a 1H bar that closes at `:00:00` wasn't evaluated until `:21:31` -- a **fixed, permanent 21.5-minute detection lag every single hour**, yet the Telegram message displays the bar's CLOSE price as the "entry price" (`entry_price = df['close'].iloc[i]`, same convention in v1/v4/v5/v6) as if it were still achievable. For a momentum-CONTINUATION strategy this is a real bias, not just cosmetic: the trigger itself means price is already moving, so the price 20+ minutes later is very often further along in the trade's favor than the recorded "entry" -- the paper track record has likely been running more optimistically than a live trader could actually achieve. Re-registered all five tasks to `:01:00` on 2026-09-18 (`Set-ScheduledTask -Trigger (New-ScheduledTaskTrigger -Once -At <today's hour>:01:00 -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650))`, keeping the existing Action/Settings), matching `threshold_report.py`'s already-good `:02:00` offset. **Caveat: every closed trade recorded before 2026-09-18 in `momentum_trades_log.csv`/`momentum_v4_trades_log.csv`/`momentum_v5_trades_log.csv`/`momentum_v6_trades_log.csv` was detected under the old, larger offset -- treat pre-2026-09-18 win rate/PF as an upper bound on what live execution could have achieved, not a clean like-for-like number with post-fix trades.** When registering a NEW hourly task in the future, always pick an explicit `:01:00`-past-the-hour `-At` time rather than `(Get-Date)`.
+
+All scheduled tasks below are registered with `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries` — without that, Task Scheduler's default AC-power-only settings silently skip every trigger while a laptop is unplugged, with no error recorded anywhere (found the hard way on 2026-09-09: the hourly tasks missed ~9 hours of runs this way before the fix).
+
+Example (PowerShell, run once per machine to register the tasks -- adjust `$repo` to wherever you actually cloned this):
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+$python = (Resolve-Path "$repo\..\venv\Scripts\python.exe").Path
+$batterySafe = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+# Every HOURLY task below anchors to :01:00 past the hour, not (Get-Date) -- a 1H bar closes at
+# :00:00, so anchoring at whatever minute/second Get-Date happens to return locks in a fixed,
+# permanent per-hour detection lag forever (found 2026-09-18: v6 had drifted to a 21.5-minute
+# lag this way, and its Telegram alerts still display the bar's CLOSE price as the "entry
+# price" as if it were still reachable -- see "Scheduling" above for the full writeup).
+$hourlyAnchor = Get-Date -Minute 1 -Second 0
+
+$a1 = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor.py" -WorkingDirectory $repo
+$t1 = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV1" -Action $a1 -Trigger $t1 -Settings $batterySafe
+
+$a2 = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v2.py" -WorkingDirectory $repo
+$t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV2" -Action $a2 -Trigger $t2 -Settings $batterySafe
+
+$a3v = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v3.py" -WorkingDirectory $repo
+$t3v = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV3" -Action $a3v -Trigger $t3v -Settings $batterySafe
+
+$a3 = New-ScheduledTaskAction -Execute $python -Argument "funding_monitor.py" -WorkingDirectory $repo
+$t3 = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-Funding" -Action $a3 -Trigger $t3 -Settings $batterySafe
+
+$a3w = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v4.py" -WorkingDirectory $repo
+$t3w = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV4" -Action $a3w -Trigger $t3w -Settings $batterySafe
+
+$a3x = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v5.py" -WorkingDirectory $repo
+$t3x = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV5" -Action $a3x -Trigger $t3x -Settings $batterySafe
+
+$a3y = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v6.py" -WorkingDirectory $repo
+$t3y = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV6" -Action $a3y -Trigger $t3y -Settings $batterySafe
+
+$a7 = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v7.py" -WorkingDirectory $repo
+$t7 = New-ScheduledTaskTrigger -Once -At (Get-Date -Second 0) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV7" -Action $a7 -Trigger $t7 -Settings $batterySafe
+
+$a8 = New-ScheduledTaskAction -Execute $python -Argument "momentum_monitor_v8.py" -WorkingDirectory $repo
+$t8 = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-MomentumV8" -Action $a8 -Trigger $t8 -Settings $batterySafe
+
+# On THIS machine, v2/v4/v5 are paused (see the "Paused" note above) -- uncomment to also pause
+# them on a fresh machine that's replicating the current, trimmed observation set:
+# Disable-ScheduledTask -TaskName "PaperTrading-MomentumV2"
+# Disable-ScheduledTask -TaskName "PaperTrading-MomentumV4"
+# Disable-ScheduledTask -TaskName "PaperTrading-MomentumV5"
+
+$a4 = New-ScheduledTaskAction -Execute $python -Argument "threshold_report.py" -WorkingDirectory $repo
+$t4 = New-ScheduledTaskTrigger -Once -At $hourlyAnchor -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-ThresholdReport" -Action $a4 -Trigger $t4 -Settings $batterySafe
+
+# 2026-10-18: daily frenzy-regime monitor (BTC funding 30-day annualised vs 10 %, quarterly basis
+# annualised vs 10 %); Telegram only when a flag flips or on Mondays; logs to data/forward/regime_log.csv.
+# Research basis: RESEARCH_FINDINGS.md "更正與方法檢討（2026-10-18）". Runs from the repo root, not $repo.
+$root = Split-Path $repo -Parent
+$aR = New-ScheduledTaskAction -Execute "$root\venv\Scripts\pythonw.exe" -Argument "scripts\regime_monitor.py" -WorkingDirectory $root
+$tR = New-ScheduledTaskTrigger -Daily -At 09:05
+Register-ScheduledTask -TaskName "PaperTrading-RegimeMonitor" -Action $aR -Trigger $tR -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable)
+
+$a5 = New-ScheduledTaskAction -Execute $python -Argument "watchdog.py" -WorkingDirectory $repo
+$t5 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-Watchdog" -Action $a5 -Trigger $t5 -Settings $batterySafe
+```
+
+## survival_monitor.py — 十天生存挑戰前向模擬（2026-12-19）
+
+讀行情、不下單。每天 00:00 UTC（台北 08:00）把 6 位凍結的交易員各丟進一場新的 10 天挑戰（5,000 USDT 起），用第四輪回測引擎的規則逐根 15 分鐘 K 線重播到最後一根已收盤 K 線。交易員、規則與事先登記的判定方式見 `RESEARCH_FINDINGS.md`「十天生存挑戰：前向模擬（事先登記）」和 `survival_traders.json`。
+
+- 生存型 A/B/C：目標 20,000（4 倍），每場最多 10 天，資金 < 50 或被強平就是死。
+- 收益型 A/B/C：目標 10,000（2 倍），看的是 10 天後的平均資金。
+- 全押型 A/B/C（2026-12-20 加入）：第十二輪流程凍結的 4 倍型交易員，用 `survival_engine_k.py`（多一個「全押收尾」規則）。和生存型同一天開始、同樣規則，前向比較兩組。
+- 收益全押型 A/B/C（2026-12-20 加入）：第十四輪流程凍結的 2 倍型交易員，用 `survival_engine_m.py`。回測（第十三、十四輪）是第一個事先登記且重做成功的「平均資金 > 5,000」結果。
+- 大幣收益型 A/B/C（2026-12-20 加入）：第十六輪流程凍結，同樣的 2 倍玩法但只交易 BTC、ETH（`survival_traders.json` 的 `universe` 欄位），對成交成本最不敏感。
+- 每場結束會發 Telegram；滿 10 天後再跑「同進場、方向擲硬幣」的對照組（10 次），一起寫進 `state/survival_results.csv`。每天台北 08:00 後第一次執行發一則每日總結。
+- 狀態檔：`state/survival_bars.npz`（自 2025-01-01 起的 15 分鐘行情，約 100 MB/年）、`state/survival_state.json`、`state/survival_results.csv`。換機器時跟其他 state 一起搬。
+- 第一次執行會從 data.binance.vision 下載兩年歷史（約 5 分鐘），之後每次只補新 K 線（fapi.binance.com 公開接口）。
+- numba 非必要：沒裝也能跑、主結果完全一樣（已核對），只是較慢；對照組的擲硬幣亂數序列會和裝了 numba 時不同（仍是公平對照）。想快一點：`venv\Scripts\pip install numba`。
+
+先手動跑一次確認印出 `Run complete`：
+
+```powershell
+cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
+..\venv\Scripts\python.exe survival_monitor.py
+```
+
+註冊排程（每 15 分鐘，錨在 :01，K 線 :00/:15/:30/:45 收盤後一分鐘）：
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+# pythonw.exe：沒有主控台視窗，每 15 分鐘執行時不會跳出黑色視窗（2026-12-20 改；python.exe 會跳）
+$python = (Resolve-Path "$repo\..\venv\Scripts\pythonw.exe").Path
+$batterySafe = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$aS = New-ScheduledTaskAction -Execute $python -Argument "survival_monitor.py" -WorkingDirectory $repo
+$tS = New-ScheduledTaskTrigger -Once -At (Get-Date -Minute 1 -Second 0) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-Survival" -Action $aS -Trigger $tS -Settings $batterySafe
+```
+
+`watchdog.py` 已把 `PaperTrading-Survival`（15 分鐘）加進監看清單。
+
+### 12/28 檢查與備案（2026-12-20 訂，12/18 梯次結束前）
+
+**先講清楚 12/28 能決定什麼。** 2 倍型回測的優勢是平均每 10 天約 +5%，但單場在「歸零」和「到 1 萬」之間跳，三到四成會死。要用前向結果證明這個優勢需要上千場獨立挑戰，90 天的前向模擬也做不到（事先登記已寫明檢定力很低）。所以 12/28 不判定策略好壞，事先登記的「中途只看不判、不改交易員、不改規則」照舊，正式判定仍是 2027-03-28。12/28 只決定一件事：**這套東西能不能信，可不可以進下一步**。
+
+**12/28（台北 08:00 之後）跑一次：**
+
+```powershell
+cd C:\Users\User\Documents\ai_crypto_strategy\paper_trading
+..\venv\Scripts\python.exe survival_checkpoint.py --until 2026-12-27
+```
+
+（封存檔晚一天出，所以比對到前一天。結束碼 0 通過、1 不通過、2 無法檢查。）
+
+| 項目 | 通過條件 | 不通過代表 |
+|---|---|---|
+| 1a 監控健康 | 最新 K 線落後 < 1 小時、狀態檔 1 小時內更新過 | 排程沒在跑，先修 |
+| 1b 即時行情 = 研究封存行情 | 12/17 起每一格 O/H/L/C/成交額完全相同 | 即時資料有缺口或錯，結果數字都不能看 |
+| 1c 兩份行情重播結果相同 | 所有場次狀態與資金相同 | 同上 |
+| 2 結果警戒（只報告） | 對照事先登記的「明顯差於回測」線 | 12/28 每位只有 1 場結束，低於線也不代表失敗；只有極端崩壞（例如 2 倍型三組全部歸零）才值得當訊號 |
+
+1a～1c 全部通過 = 前向模擬就是「用沒看過的新行情跑回測」，程式和資料沒有落差（2026-12-20 已試跑一次到 12/19，44,160 格、15 場全部 0 差異）。**模擬盤唯一量不到的是真實滑價和成交**：第十四輪壓力測試顯示 50 幣版本滑價 x2 時賺頭幾乎消失，只做 BTC、ETH 的版本 x3 仍 5,258（RESEARCH_FINDINGS.md「成本壓力測試」與第十六輪）。這一項只能靠真的下單量。
+
+**備案（不互斥，可以同時跑；全部是研究裡已經做過的東西，不是新想法）：**
+
+| | 內容 | 證據 | 現況與下一步 | 限制 |
+|---|---|---|---|---|
+| A | 主案：十天生存挑戰 2 倍型（大幣收益型 `ev2xP` 對成本最不敏感） | 第十四、十六輪事先登記通過：5,246／5,379 | 前向模擬在跑；12/28 檢查通過後，要不要用小額真錢量實際滑價，是使用者自己的決定 | 2025、2026 大幣版低於 5,000，優勢可能在縮小 |
+| B | 橫截面資金費率套息 K1（多最低費率 10 幣、空最高 10 幣，每週換） | 本研究唯一 2026 和開發區一致的規則：2026 年化 +18.5%、Sharpe 1.20、回撤 8%（p 0.150 未過門檻） | 2026-10-25 使用者已選「小資金實作」，程式在 `live_trading/live_funding_carry.py`。**這台主機沒有 `LiveTrading-FundingCarry` 排程**：要確認是否在另一台跑；沒有的話照 `live_trading/README.md` 補註冊（預設 `dry` 只記錄名單） | 每週一次，10 天內看不出好壞；2026 Q3 -34.9%，要撐得住約 30% 回撤 |
+| C | 群眾多空比反向，只做空側（E2） | 2026 全部 +30.1 bp（p 0.117），做空側 +75.7 bp、做多側 -16.6 bp；做空側四年半都正 | 研究紀錄寫明「只做空側」是看完結果才選的，必須當新假設、凍結規則、用新資料前向追蹤，目前沒有監控程式 | 2～5 天持有，每 10 天的樣本比生存挑戰多，但優勢從開發區的 +51 bp 往下掉 |
+| D | 等狂熱再出手：P6 爆量掃描、動能延續（只在 BTC 資金費率 30 日年化 > 10% 時開） | P6 開發區每筆 +0.054R、t 4.09；V7 方向性動能在費率閘門關時 -0.12、開時 +1.46（RESEARCH_FINDINGS.md「閘門關的時候做什麼」第四輪表） | 2026-11-08 費率 6.5%，閘門關，整個 2026 沒開過。這台主機沒有 `PaperTrading-RegimeMonitor`、`PaperTrading-VolBurstScanner` 排程，要確認是否在另一台 | 不是 10 天內能用的東西，是「市場變熱時的武器」 |
+
+已經在研究裡失敗、不列為備案的（不要再回頭試）：EMA20 反彈、純技術分析（67 個事先登記假設沒有一個過）、v7 提早進場（實際成交價下 2026 為 -0.039R）、XS7 動能、VRP、配對、波動壓縮、情緒反向、訂單流、總經、相對強弱 ML、斐波那契。
+
+**停損點：** 若 12/28 執行檢查不通過，先修程式，前向模擬的日期不重來（事先登記的開始日不變）。若到 2027-03-28 主案 A 正式判定不成立，且 B 的前向追蹤也是負的，研究紀錄的總結就是「有狂熱才有錢」：在費率回到 10% 以上之前，沒有任何備案有證據支持。
+
+### signal_live.py / signal_monitor.py — 即時進場訊號（2026-12-22）
+
+回答「現在能不能進場、做多還是做空、停損停利放哪」，並在時機到時用 Telegram 通知。唯讀、不下單。`signal_live.py` 是常駐程式：每根 15 分 K 收盤後直接向幣安抓 BTC、ETH 的 K 線、判斷、發通知（原本靠排程要 1～3 分鐘）。歷史資料仍來自 `survival_monitor.py` 的檔案；50 幣爆量 S1 也等那個檔案，約慢 1～2 分鐘。
+
+| 訊號 | 幣 | 條件 | 停損／停利 |
+|---|---|---|---|
+| 突破＋爆量（PC、PA，大幣收益型 C、A 的進場規則） | 只有 BTC、ETH | 15 分收盤突破 24 小時（或 4 小時）高低點，且 4 小時內有 1H RSI >70／<30＋量 >2 倍同方向 | 0.5（0.75）× 日波動＝1R；停利 5R（3.35R）；停損跟在最佳收盤後 2R；最長 240（24）小時 |
+| 爆量順勢 S1（P6） | 50 幣 | BTC 費率 30 日年化 >10% 才啟用；1H 量比 > 凍結門檻；不逆套息 | 2×／4× ATR，固定不動，最長 7 天 |
+
+- **預告**：收盤前 2 分鐘假設現在就收盤先算一次，可能成立就發 👀，沒成立會通知取消。近 180 天（1 分 K 重算）84% 會成立、抓到 88% 的訊號。
+- **Telegram 指令**（長輪詢，馬上回）：`/now` 目前判斷與還缺的條件；`多 BTC 45600`／`空 SOL 130` 算自己那筆單的停損停利；`/help`。
+- **主動通知**：新訊號 → 成交／1 小時沒成交取消 → 停損移動（每 0.5R）→ 出場。收盤後超過 5 分鐘才算出來的訊號不發（電腦關機、斷線）。
+- **成績**（`signal_backtest.py` → `signal_stats.json`，通知裡引用同一份）：BTC、ETH 2020-06～2026-12 共 1,166 筆，勝率 32%，扣手續費、滑價、資金費後平均 +0.20R（以天分群 t 2.9；隨機方向 +0.01R）；2025 起約 +0.11R，統計上分不出是不是 0。最大回撤 37R、最長連虧 19 筆。
+- **下單延遲**（`signal_delay.py` → `signal_delay.json`，1 分 K 重算；通知引用 2 分鐘那列）：收盤後 0／2／5／15 分鐘掛限價，全期每筆 +0.22／+0.19／+0.15／+0.14R，2025 起 +0.12／+0.06／+0.02／−0.01R。所以 5 分鐘內沒掛就跳過。
+- **要打折**：規則參數就是在這段歷史上挑出來的（樣本內）。同樣規則套到其他 48 幣，2025 年起 8,055 筆平均 +0.006R，等於沒有優勢，所以不對其他幣發。沒有事先登記檢定，不算研究結論；真正的驗證是上線後的紀錄。
+- **30 天＋3 天趨勢標示**（2026-12-23）：通知和 `/now` 會寫這筆是順或逆 30 天漲跌方向、3 天回歸線方向，不影響訊號。兩個都順的單回測 +0.47R（2025 起 +0.45R），都逆 −0.33R（−0.57R）；3 天是從約 60 個短期指標裡挑的，會偏樂觀。回測（收盤後 2 分鐘掛單）2025 年起順勢 +0.28R、逆勢 −0.41R；但 30 天是試過 7 種天數裡最好的，套到其他 48 幣沒有效果，不算證實。
+- **背景對照 5R／10R／順勢／雙順**（`signal_compare.py`，2026-12-22 台北 20:00 起，不發通知）：同一套進場，一邊是現行出場，一邊把 PC 改成停利 10R、停損不移動，另一邊是現行出場但跳過逆 30 天趨勢的訊號（12/23 加入，規則在 12/22 定好），還有一組 30 天和 3 天都順才做（12/23 加入）；各自走完整流程，比總 R。planner 在行情更新後整段重算，寫 `state/signal_compare.json`、`state/signal_compare.csv`；傳 `/compare` 看結果。判定用「收盤後 2 分鐘掛單」那欄（R2）。
+  - 事先講好：歷史上 10R 每月平均多 2.25R，但每月差距的標準差 9.5R，照這個大小約要 70 個月才分得出來，所以幾個月的對照**不能證明** 10R 比較好。它能看的是即時流程下 10R 有沒有明顯走樣、連虧和回撤撐不撐得住。`signal_compare.py --history` 可重算。
+- **檔案**：`signal_rules.py`（規則，回測與即時共用）、`signal_monitor.py`（判斷與文字）、`signal_live.py`（常駐）、`signal_backtest.py`、`signal_stats.json`；狀態在 `state/signal_snapshot.json` 、`state/live_state.json`、`state/live_heartbeat.json`、`state/tg_offset.json`。
+- **排程**：每分鐘嘗試啟動，已在跑就略過，所以當掉後一分鐘內會回來；程式檔有改會自己重啟。心跳停 5 分鐘由 `planner.py` 發警告。
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+$pyw = (Resolve-Path "$repo\..\venv\Scripts\pythonw.exe").Path
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+$a = New-ScheduledTaskAction -Execute $pyw -Argument "signal_live.py" -WorkingDirectory $repo
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date -Second 10) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-SignalLive" -Action $a -Trigger $t -Settings $set
+```
+
+### planner.py — 策略規劃台（2026-12-21）
+
+唯讀。排程 `PaperTrading-Planner` 每分鐘用 `pythonw.exe` 跑一次（不開視窗）：
+
+- **儀表板** `state/planner.html`：市場狀態（BTC 價格、資金費率 30 日年化與 10% 閘門、7 日波動對一年中位）、五組交易員每場挑戰的資金條、備案 A～D 現況（會查本機有沒有對應排程）、決策日程，加上情境試算器。模擬盤狀態一更新就重建。
+- **Telegram**（由 `signal_live.py` 收訊息，只回應 `.env` 的 `TELEGRAM_CHAT_ID`）：傳 `/status` 收到模擬盤文字摘要和整頁儀表板檔；進場判斷用 `/now`（見上一節）。
+- **提醒**（只在變化時）：費率閘門開／關、模擬盤停擺／恢復、2026-12-28 台北 09:00 起自動跑 `survival_checkpoint.py --until 2026-12-27` 並發結論、2027-03-28 正式判定日。
+- **情境試算器**：資料是 `planner_backtest.json`（`build_planner_data.py` 從 `scripts/survival/*/wf_*.json` 整理，五組的平均值已核對研究紀錄）。手機版是 claude.ai 上的私人 artifact「策略規劃台」，用 `planner.py --artifact DIR` 產生。
+
+```powershell
+$repo = "C:\Users\User\Documents\ai_crypto_strategy\paper_trading"
+$pyw = (Resolve-Path "$repo\..\venv\Scripts\pythonw.exe").Path
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+$a = New-ScheduledTaskAction -Execute $pyw -Argument "planner.py" -WorkingDirectory $repo
+$t = New-ScheduledTaskTrigger -Once -At (Get-Date -Second 30) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+Register-ScheduledTask -TaskName "PaperTrading-Planner" -Action $a -Trigger $t -Settings $set
+```
+
+## Timezone
+
+Every timestamp inside `state/*.json` and `*_trades_log.csv` is UTC (as ccxt/Binance returns it) and MUST stay that way — internal logic (cooldowns, max-hold windows, `last_processed` comparisons) is keyed on it. Telegram messages are display-only, though, so `src/tz.py`'s `fmt_taipei()` converts just the printed text to Taiwan local time (fixed +8h, no DST in Taiwan) before it goes into a message string. Added 2026-09-09 after a live entry notification showed a raw UTC time and read as 8 hours off local. If a new message string is added anywhere in `momentum_monitor*.py`, wrap any timestamp going into it with `fmt_taipei()` too.
+
+## Dollar-denominated sizing in Telegram messages
+
+Every entry/pyramid-add message (`momentum_monitor.py`/`v2`/`v3`) now also shows a risk amount, suggested quantity, and notional value in USD, e.g. `風險金額: $20.00（模擬本金 $1,000 的 2%）  建議部位: 155.5556（名目 $403.36）`. This comes from a `REFERENCE_CAPITAL_USD = 1000` constant (each script's own copy, added 2026-09-09) fed through `position_size_usd()`: `risk_usd = REFERENCE_CAPITAL_USD * BASE_RISK_PER_TRADE` (2%), then `qty = risk_usd / |entry_price - sl_price|`, `notional = qty * entry_price` — i.e. "if you actually had $1,000 and wanted to risk exactly 2% of it on this trade, this is the size that puts your stop-loss at that exact dollar loss." **Display-only**: `cumulative_pnl_pct`/`n_closed` and everything in `state/*.json` and the trade-log CSVs still track P&L purely in percentage terms, same as before — changing `REFERENCE_CAPITAL_USD` only changes what the Telegram text shows, not any stored number. To use a different assumed capital, edit the constant in whichever monitor(s) you want and don't forget it's duplicated three times (one per script, matching this codebase's existing pattern of not sharing state between v1/v2/v3).
+
+## Known bug fixed: v2's look-ahead SL on the original leg (2026-09-10)
+
+`momentum_monitor_v2.py`'s new-entry code sets `ts = df['timestamp'].iloc[i]` (the trigger 1H bar's OPEN time, ccxt convention) but `entry_price = df['close'].iloc[i]` — that same bar's CLOSE, only known/actionable an hour later, at `ts + 1h`. The bug: `entry_time`/`last_checked` were stored as `str(ts)` instead of `str(ts + 1h)`, and `process_position()`'s 1-minute SL/TP scan starts from `last_checked` — so it was re-checking price action from the entry bar's OWN hour, i.e. BEFORE the position could have actually existed. Caught in production on 2026-09-10 when BTC/ETH/SOL short legs all logged `entry_time == exit_time` (an instant SL that's impossible in real trading — you can't be stopped out before you've entered). Fixed by storing `entry_moment = ts + pd.Timedelta(hours=1)` instead. `momentum_monitor.py` (v1) uses the same `ts` convention for `entry_time` but is NOT affected the same way — its SL/TP scan matches bars by that same `ts` key and explicitly starts at `entry_idx + 1`, so it never evaluates the trigger bar itself; only its Telegram display was off by an hour, cosmetically fixed alongside this (state/log `entry_time` there is left as `ts`, since it's still used as a bar-matching key). `momentum_monitor_v3.py` was never affected — its `entry_time` is already a real 1-minute clock timestamp from the moment the anticipatory trigger fired, not a 1H bar's open time.
+
+## Known bug fixed: v3's wrong-side threshold when RSI already past 70/30 (2026-09-19)
+
+`momentum_monitor_v3.py`'s `detect_entry()` solved `threshold_price()` for both the long (RSI=70) and short (RSI=30) sides on every hour, with no check on which side the LAST CLOSED bar's own RSI was already on. During a strong sustained trend, RSI routinely stays above 70 (or below 30) for many hours in a row — exactly the regime this momentum-continuation strategy targets — and solving "what price makes RSI=70" starting from an already-overbought state yields a price on the WRONG side of the current close (e.g. a long threshold BELOW the market), which the very next candle then "touches" almost trivially, producing an entry with no real relationship to an actual breakout. Caught 2026-09-19 after the user noticed a live NEAR entry recorded @3.5211 while the market was trading ~3.70-3.75 — NEAR's RSI had already been above 70 for 5 straight hours by the time that threshold was solved. Auditing the trade history found 12/32 (37.5%) of v3's live trades and 209/754 (27.7%) of the just-completed holdout validation run were affected the same way, invalidating that holdout result (redone after the fix — see `RESEARCH_FINDINGS.md` and v3's own docstring for the corrected, much weaker numbers). Fixed by adding a "fresh cross only" guard before solving either threshold — the same discipline `find_triggers()` (used by v1/v2/v4/v5/v6's entry logic) already applies on closed bars — so a side is only considered when the last closed bar's own RSI hasn't already crossed it. A position opened before this fix keeps its already-recorded (possibly mispriced) entry; only NEW entries after 2026-09-19 are affected by the fix.
+
+## Monitoring & auto-healing
+
+`watchdog.py` (see above) is the only auto-healing in place, and it only heals the failure modes already seen in production, not a general-purpose supervisor. It does NOT: restart a hung monitor process automatically, validate that a monitor's *logic* is producing correct signals, or catch a monitor that's running successfully but silently wrong (e.g. computing a bad price). Those still require a human glancing at Telegram / the state files / `RESEARCH_FINDINGS.md` periodically. If a new failure mode shows up, extend `watchdog.py`'s checks rather than starting a second, separate watchdog.
+
+Not registered automatically — run this (or have it run) once the manual test runs above all completed cleanly.
+
+## State files (`state/`, gitignored)
+
+- `momentum_state.json` / `momentum_v2_state.json` / ... / `momentum_v8_state.json` / `funding_state.json` — current open paper positions / on-off status and cumulative paper P&L, one file per monitor (v1-v8 each track a completely independent record). Safe to delete to reset (loses that monitor's paper track record).
+- `momentum_trades_log.csv` / `momentum_v2_trades_log.csv` / ... / `momentum_v8_trades_log.csv` / `funding_events_log.csv` — append-only history of every simulated close / regime toggle. v3/v7's logs include a `VOL_UNCONFIRMED` reason for entries whose real-time volume projection didn't hold up once the entry hour actually closed.
+- Not in git, so a freshly-cloned machine starts with empty state (see "Bootstrapping" above) -- it does not inherit any other machine's paper-trading history.
+
+## Position sizing / risk cap
+
+Momentum monitor sizing is fixed-notional (2% of a fixed reference capital per trade) per the correction in `scripts/dev_momentum_fixed_notional.py` — not the original backtest's compounding number. New signals are gated by a correlation-aware portfolio-risk budget (`RISK_BUDGET = 3.0`, see `scripts/dev_momentum_portfolio_risk.py`) instead of a flat headcount cap: same-direction positions in correlated symbols (the 5 symbols' daily returns run 0.55-0.80 correlated) count for more than one slot each, opposite-direction ("hedging") positions count for less. A flat `MAX_CONCURRENT(_GROUPS) = 5` is still kept as an absolute backstop underneath the risk budget.
+
+## Known limitations (carried over from `DEPLOYMENT_RISK_ASSESSMENT.md`)
+
+- Neither monitor simulates margin/liquidation, execution slippage, or exchange/counterparty risk — see the risk assessment for what real deployment still needs to account for.
+- Funding monitor's paper P&L doesn't include the resimulated fixed-notional sizing work — it directly sums the raw funding-rate percentages exactly as `dev_funding_carry.py`'s conditional() variant does.
+- BTC exclusion was considered (dev-window backtests showed it as a drag) but shelved: it contradicted the actual holdout run, where BTC was the single best-performing symbol. That contradiction turned out to be explained by the per-symbol tercile fix above, not a reason to exclude BTC — see `RESEARCH_FINDINGS.md`'s 2026-09-08 audit section for the full account.
