@@ -11,10 +11,12 @@
        /status  模擬盤文字摘要 + 儀表板 HTML 檔（手機點開就是整頁）
        /compare 背景對照（5R、10R、順勢、雙順、雙順10R，signal_compare.py）目前的結果
        /crowd   備案 C（散戶多空比擁擠→做空 5 天，crowd_short_monitor.py）的前向紀錄
+       /health  各服務多久前更新過（health.py）
        /help    指令說明
   3. 決策提醒（只在有變化時發，平常安靜）：
        * BTC 資金費率 30 日年化跨過 10%（研究的「狂熱閘門」，備案 D 的開關）
        * 模擬盤停擺超過 1 小時／恢復
+       * 任何一個服務停擺／恢復（health.py：即時訊號、行情更新、背景對照、備案 C；planner 自己由 signal_live.py 盯）
        * 2026-12-28 台北 09:00 起自動跑 survival_checkpoint.py --until 2026-12-27，把結論發出來（封存檔沒出就每小時重試）
        * 2027-03-28 正式判定日提醒
 
@@ -39,6 +41,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 sys.path.insert(0, HERE)
 import signal_monitor as sig  # noqa: E402
+import health  # noqa: E402
 
 load_dotenv(os.path.join(ROOT, '.env'))
 STATE = os.path.join(HERE, 'state')
@@ -295,7 +298,8 @@ HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
         '多 BTC 45600　自己開的單，算停損停利（做空打「空」）\n'
         '/status　十天挑戰模擬盤與儀表板\n'
         '/compare　5R、10R、只做順勢、雙順、雙順＋10R 的背景對照\n'
-        '/crowd　備案 C：散戶多空比擁擠後做空的紀錄\n\n'
+        '/crowd　備案 C：散戶多空比擁擠後做空的紀錄\n'
+        '/health　各服務是否正常\n\n'
         '不用一直查：BTC、ETH 出現進場訊號會主動通知，之後停損要移、該出場也會通知。')
 OWN = re.compile(r'^(多|空|做多|做空|long|short)\s*([a-z0-9]+?)\s+([\d,]*\.?\d+)$')
 
@@ -314,22 +318,13 @@ def reply(text):
     elif cmd in ('/crowd', 'crowd', '擁擠'):
         from crowd_short_monitor import OUT as CROWD, text as crowd_text
         send(crowd_text(load_json(CROWD, None)))
+    elif cmd in ('/health', 'health', '健康'):
+        send(health.text())
     elif own and float(own[3].replace(',', '')) > 0:
         send(sig.frame_text(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None)))
     elif text:
         send(HELP)
     return False
-
-
-def live_check(ps, notify):
-    """signal_live.py 超過 5 分鐘沒有心跳就提醒一次。"""
-    age = time.time() - load_json(os.path.join(STATE, 'live_heartbeat.json'), {}).get('t', 0)
-    down = age > 300
-    if down and not ps.get('live_down') and notify:
-        send('⚠ 即時訊號程式停了，現在不會有進場通知，指令也不會回。檢查 PaperTrading-SignalLive 排程。')
-    elif not down and ps.get('live_down') and notify:
-        send('✅ 即時訊號程式恢復了。')
-    ps['live_down'] = down
 
 
 # ----------------------------------------------------------------------------------------------- alerts
@@ -403,7 +398,7 @@ def main():
         return
 
     ps = load_json(PSTATE, {})
-    live_check(ps, notify)
+    health.watch(ps.setdefault('health', {}), send if notify else None, skip=('planner',))   # planner 自己由 signal_live 盯
     st_m = os.path.getmtime(os.path.join(STATE, 'survival_state.json'))
     stale = not os.path.exists(SNAP) or st_m > os.path.getmtime(SNAP) or time.time() - os.path.getmtime(SNAP) > 900
     if args.build or stale:

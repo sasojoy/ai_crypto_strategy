@@ -19,6 +19,7 @@ import src.tasklog  # noqa: E402,F401
 import requests  # noqa: E402
 import planner as P  # noqa: E402
 import signal_monitor as M  # noqa: E402
+import health  # noqa: E402
 
 LIVE = os.path.join(P.STATE, 'live_state.json')
 OFFSET = os.path.join(P.STATE, 'tg_offset.json')
@@ -27,7 +28,7 @@ FAPI = 'https://fapi.binance.com/fapi/v1'
 STEP = M.STEP
 EARLY_MS = 120_000             # 預告：收盤前 2 分鐘
 LOCK_PORT = 47613
-WATCH = [os.path.join(HERE, f) for f in ('signal_live.py', 'signal_monitor.py', 'signal_rules.py', 'survival_signals.py', 'planner.py', 'signal_stats.json')]
+WATCH = [os.path.join(HERE, f) for f in ('signal_live.py', 'signal_monitor.py', 'signal_rules.py', 'survival_signals.py', 'planner.py', 'health.py', 'signal_stats.json')]
 http = requests.Session()
 
 
@@ -134,6 +135,7 @@ def main():
     mt = {f: os.path.getmtime(f) for f in WATCH}
     st = P.load_json(LIVE, None) or dict(signals=P.load_json(P.PSTATE, {}).get('signals', {}), last=0)
     feed, early, early_done, beat, err, fresh = Feed(), {}, 0, 0, 0, False
+    hmem = {}                                     # planner 停擺的提醒狀態（只在記憶體）
     threading.Thread(target=commands, daemon=True).start()
     print('啟動')
     while True:
@@ -143,6 +145,7 @@ def main():
                 if any(os.path.getmtime(f) != m for f, m in mt.items()):
                     print('程式有更新，重新啟動')
                     return
+                health.watch(hmem, send, only=('planner',))
             fresh = feed.reload() or fresh        # 處理成功才清掉，中途失敗會再試
             now = feed.now(); end = int(now // STEP * STEP); nxt = end + STEP
             if st['last'] < end:                  # 有新的收盤還沒處理
