@@ -14,6 +14,7 @@ CHECKS = [
     ('bars',    '行情更新',       'survival_bars.npz',    20 * 60,   600,  'PaperTrading-Survival',   '模擬盤和 50 幣資料停在舊的時間'),
     ('compare', '背景對照',       'signal_compare.json',  25 * 60,   600,  'PaperTrading-Planner',    '/compare 的數字不會更新'),
     ('crowd',   '備案 C 每日監控', 'crowd_short.json',     26 * 3600, 3600, 'PaperTrading-CrowdShort', '當天的擁擠做空訊號沒有記錄'),
+    ('carry',   '備案 B 每日更新', 'carry.json',           26 * 3600, 3600, 'PaperTrading-Carry', '套息的每週換倉與紀錄沒有更新'),
 ]
 
 

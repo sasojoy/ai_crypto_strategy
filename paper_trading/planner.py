@@ -10,6 +10,8 @@
        多 BTC 45600   自己開的單，算停損停利（空同理，任何幣安永續幣種）
        /status  模擬盤文字摘要 + 儀表板 HTML 檔（手機點開就是整頁）
        /compare 背景對照（5R、10R、順勢、雙順、雙順10R，signal_compare.py）目前的結果
+       /survival 養蠱各組已結束場次對照警戒線（每週一台北 09:00 也會自動發一次）
+       /carry   備案 B（橫截面資金費率套息，carry_monitor.py）的每週紙上紀錄
        /crowd   備案 C（散戶多空比擁擠→做空 5 天，crowd_short_monitor.py）的前向紀錄
        /health  各服務多久前更新過（health.py）
        /help    指令說明
@@ -298,6 +300,8 @@ HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
         '多 BTC 45600　自己開的單，算停損停利（做空打「空」）\n'
         '/status　十天挑戰模擬盤與儀表板\n'
         '/compare　5R、10R、只做順勢、雙順、雙順＋10R 的背景對照\n'
+        '/survival　養蠱各組目前成績對照警戒線（每週一也會自動發）\n'
+        '/carry　備案 B：資金費率套息的每週紙上紀錄\n'
         '/crowd　備案 C：散戶多空比擁擠後做空的紀錄\n'
         '/health　各服務是否正常\n\n'
         '不用一直查：BTC、ETH 出現進場訊號會主動通知，之後停損要移、該出場也會通知。')
@@ -315,6 +319,11 @@ def reply(text):
     elif cmd in ('/compare', 'compare', '對照'):
         from signal_compare import OUT, text as compare_text
         send(compare_text(load_json(OUT, None)))
+    elif cmd in ('/survival', 'survival', '養蠱'):
+        send(survival_text())
+    elif cmd in ('/carry', 'carry', '套息'):
+        from carry_monitor import OUT as CARRY, text as carry_text
+        send(carry_text(load_json(CARRY, None)))
     elif cmd in ('/crowd', 'crowd', '擁擠'):
         from crowd_short_monitor import OUT as CROWD, text as crowd_text
         send(crowd_text(load_json(CROWD, None)))
@@ -363,7 +372,8 @@ def checkpoint(ps, notify):
     try:
         r = subprocess.run([sys.executable, os.path.join(HERE, 'survival_checkpoint.py'), '--until', CHECKPOINT_UNTIL],
                            cwd=HERE, capture_output=True, text=True, encoding='utf-8', errors='replace',
-                           timeout=1200, creationflags=NOWIN)
+                           timeout=1200, creationflags=NOWIN,
+                           env=dict(os.environ, PYTHONIOENCODING='utf-8'))   # 否則子程序用 cp950 輸出，中文變亂碼
     except Exception as ex:
         print('checkpoint failed to run:', ex)
         return
@@ -378,6 +388,40 @@ def checkpoint(ps, notify):
            if r.returncode == 0 else '\n下一步：先修好，再看任何結果數字。')
     if notify:
         send(head + '\n' + '\n'.join(keep) + nxt)
+
+
+def survival_text():
+    """養蠱各組已結束場次對照事先登記的警戒線（只報告，不判定）。"""
+    import contextlib, io
+    import survival_checkpoint as sc
+    traders = json.load(open(os.path.join(HERE, 'survival_traders.json'), encoding='utf-8'))['traders']
+    state = load_json(os.path.join(STATE, 'survival_state.json'), None)
+    if not state:
+        return '養蠱還沒有資料。'
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        sc.results(state, traders)
+    cs = state['challenges']
+    run = sum(c['status'] == 'RUNNING' for c in cs)
+    rows = [l.strip() for l in buf.getvalue().splitlines() if l.startswith('  ')]
+    return ('養蠱（十天生存挑戰）結果警戒：只報告，不判定；正式判定 2027-03-28\n'
+            f'已結束 {len(cs) - run} 場、進行中 {run} 場\n' + '\n'.join('・' + r for r in rows))
+
+
+def survival_weekly(ps, notify):
+    """每週一台北 09:00 之後發一次養蠱警戒表。"""
+    now = datetime.now(timezone.utc)
+    monday = (now - timedelta(days=now.weekday())).replace(hour=1, minute=0, second=0, microsecond=0)
+    key = monday.strftime('%Y-%m-%d')
+    if now < monday or ps.get('survival_weekly') == key or not notify:
+        return
+    try:
+        t = survival_text()
+    except Exception as ex:
+        print('survival weekly failed:', type(ex).__name__, ex)
+        return
+    ps['survival_weekly'] = key
+    send('📋 每週報告　' + t)
 
 
 # ----------------------------------------------------------------------------------------------- main
@@ -409,6 +453,7 @@ def main():
         if args.build or not notify:
             print(summary_text(s))
     checkpoint(ps, notify)
+    survival_weekly(ps, notify)
     save_json(PSTATE, ps)
     if args.build or stale:                          # 背景對照放最後：出錯或抓資料慢都不影響上面的事
         try:
