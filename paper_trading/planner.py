@@ -299,7 +299,8 @@ def send_page():
 
 HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
         '想多 BTC　開單前先問：像現在這樣進場歷史上結果如何、停損倉位怎麼放（做空打「想空」）\n'
-        '多 BTC 45600　自己開的單，算停損停利（做空打「空」）\n'
+        '多 BTC 45600　進場後記下這筆：給停損停利，之後停損該移、該出場都會通知（做空打「空」）\n'
+        '/pos　自己記的單目前狀況；「平 BTC」= 我自己平倉了\n'
         '/status　十天挑戰模擬盤與儀表板\n'
         '/compare　5R、10R、只做順勢、雙順、雙順＋10R 的背景對照\n'
         '/survival　養蠱各組目前成績對照警戒線（每週一也會自動發）\n'
@@ -332,14 +333,19 @@ def reply(text):
         send(crowd_text(load_json(CROWD, None)))
     elif cmd in ('/health', 'health', '健康'):
         send(health.text())
+    elif cmd in ('/pos', 'pos', '持倉', '倉位'):
+        import trade_check
+        send(trade_check.pos_text())
+    elif re.match(r'^(平|平倉|close)\s*[a-z0-9]+$', text):
+        import trade_check
+        send(trade_check.close_text(re.sub(r'^(平倉|平|close)\s*', '', text)))
     elif want:
         import trade_check
         st = load_json(SIGNAL, None)
         send(trade_check.text(want[2], 1 if want[1] in ('多', '做多', 'long') else -1, st, sig.live_prices() if st else None))
     elif own and float(own[3].replace(',', '')) > 0:
         import trade_check
-        trade_check.record_trade(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None))
-        send(sig.frame_text(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None)))
+        send(trade_check.own_text(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None)))
     elif text:
         send(HELP)
     return False
@@ -463,6 +469,11 @@ def main():
             print(summary_text(s))
     checkpoint(ps, notify)
     survival_weekly(ps, notify)
+    try:
+        import trade_check
+        trade_check.track(send if notify else None)
+    except Exception as ex:
+        print('own trades failed:', type(ex).__name__)
     save_json(PSTATE, ps)
     if args.build or stale:                          # 背景對照放最後：出錯或抓資料慢都不影響上面的事
         try:

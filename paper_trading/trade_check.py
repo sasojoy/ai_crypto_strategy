@@ -11,7 +11,9 @@ Telegram：  想多 BTC   想空 ETH   （也可以 /check 多 btc）
 
 判讀規則（寫死）：順風 = 平均 R > 0、以日分群 t > 2、5 段時期至少 4 段為正；
                  逆風 = 平均 R < 0、t < −2、至多 1 段為正；其餘 = 沒有優勢。
-自己記的單（「多 BTC 45600」）寫進 state/own_trades.json，只用來做冷靜檢查，不影響任何策略紀錄。
+自己記的單（「多 BTC 45600」，任何幣安永續）寫進 state/own_trades.json：planner 每分鐘照同一個框架（停利 5R、獲利後停損跟 2R、
+最長 240 小時）重走一遍，停損移動 >= 0.25R、碰停損、到停利、到期時各通知一次；/pos 看現況，「平 BTC」標成自己平倉。
+這些紀錄只用於提醒和冷靜檢查，不影響任何策略紀錄。
 """
 import json, os, time
 
@@ -103,37 +105,129 @@ def save_log(g):
     os.replace(LOG + '.tmp', LOG)
 
 
-def record_trade(coin, d, entry, s, now=None):
-    """「多 BTC 45600」時記一筆；只記 BTC、ETH（有 K 線可以回看有沒有碰停損）。"""
+def own_text(coin, d, entry, s, now=None, alt=None):
+    """「多 BTC 45600」：記下這筆、回停損停利。任何幣安永續；框架和開單前評估相同（1R = 0.5 × 日波動）。"""
     coin = coin.upper().replace('USDT', '')
-    if not s or coin not in s['coins']:
-        return
-    m = s['coins'][coin]
+    if s and coin in s['coins']:
+        m = s['coins'][coin]
+    else:
+        coin2, m = alt if alt is not None else alt_state(coin)
+        if coin2 is None:
+            return f'查不到 {coin} 的幣安永續合約。'
+        coin = coin2
+        if m is None or not np.isfinite(m['sigd']):
+            return f'{coin} 的 K 線太少，算不出波動；請自己先設好停損。'
+    if abs(entry / m['price'] - 1) > 0.2:
+        return f"{coin} {sig.DIR[d]}，進場 {sig.fmt(entry)}：跟現價 {sig.fmt(m['price'])} 差超過 20%，請確認價格。"
+    b = R.BIG['PC']
+    dist = b['slm'] * m['sigd'] * entry
     g = load_log()
-    g['trades'].append(dict(ts=int(now or time.time()), coin=coin, d=d, entry=entry, dist=R.BIG['PC']['slm'] * m['sigd'] * entry))
+    for t in g['trades']:
+        if t.get('status') == 'OPEN' and t['coin'] == coin:
+            t.update(status='REPLACED', end=int(now or time.time()))
+    g['trades'].append(dict(ts=int(now or time.time()), coin=coin, d=d, entry=entry, dist=dist, status='OPEN', sl=entry - d * dist, told=entry - d * dist))
     g['trades'] = g['trades'][-200:]
     save_log(g)
+    k = classify(m, d, entry)
+    L = [f"📌 已記下：{coin} {sig.DIR[d]}，進場 {sig.fmt(entry)}",
+         f"停損：{sig.fmt(entry - d * dist)}（{sig.pct(entry - d * dist, entry)}，= 1R）", f"停利：{sig.fmt(entry + d * b['tp'] * dist)}（{sig.pct(entry + d * b['tp'] * dist, entry)}，{b['tp']:g}R）",
+         f"獲利超過 1R 後：停損 = 進場後最佳 15 分收盤價 {'−' if d > 0 else '+'} {sig.fmt(b['trail'] * dist)}，只往有利方向移", f"最長抱 {b['hold'] / 4:.0f} 小時",
+         '之後停損該移、碰到停損或停利、到期，都會主動通知。傳 /pos 看目前狀況；自己先平倉了傳「平 ' + coin + '」。']
+    if k:
+        L.append(f"進場時的情境：{'／'.join(k)}（沒先問的話，傳「想{'多' if d > 0 else '空'} {coin}」看歷史結果）")
+    return '\n'.join(L)
 
 
-def stopped(tr, bars=None):
-    """這筆自己記的單，進場後有沒有碰到原始停損（用 15 分 K 的高低點）。"""
-    try:
-        D, T, _ = bars or sig.load_bars()
-        j = sig.COINS.index(tr['coin'])
-        i0 = max(0, int((tr['ts'] * 1000 - sig.W0) // sig.STEP) + 1)
-        if i0 >= T:
-            return False
-        sl = tr['entry'] - tr['d'] * tr['dist']
-        return bool(np.nanmin(D['L'][i0:T, j]) <= sl) if tr['d'] > 0 else bool(np.nanmax(D['H'][i0:T, j]) >= sl)
-    except Exception:
-        return False
+def replay(tr, k):
+    """k = 進場後的已收盤 15 分 K [[開盤時間, O, H, L, C], ...]（不含進場那一根）。照框架走一遍，回傳目前狀態。"""
+    b, d, e, q = R.BIG['PC'], tr['d'], tr['entry'], tr['dist']
+    sl, tp, best = e - d * q, e + d * b['tp'] * q, e
+    for n, (t, o, h, l, c) in enumerate(k, 1):
+        if (l <= sl) if d > 0 else (h >= sl):
+            px = min(sl, o) if d > 0 else max(sl, o)
+            return dict(status='SL', exit=px, R=d * (px - e) / q, end=int(t // 1000), sl=sl)
+        if (h >= tp) if d > 0 else (l <= tp):
+            return dict(status='TP', exit=tp, R=b['tp'], end=int(t // 1000), sl=sl)
+        best = max(best, c) if d > 0 else min(best, c)
+        tr_ = best - d * b['trail'] * q
+        sl = max(sl, tr_) if d > 0 else min(sl, tr_)
+        if n >= b['hold']:
+            return dict(status='TIME', exit=c, R=d * (c - e) / q, end=int(t // 1000), sl=sl)
+    return dict(status='OPEN', sl=sl, last=k[-1][4] if len(k) else e, R=d * ((k[-1][4] if len(k) else e) - e) / q)
+
+
+def bars_since(coin, ts):
+    """進場那根之後、已收盤的 15 分 K。"""
+    start = (ts * 1000 // sig.STEP + 1) * sig.STEP
+    r = requests.get(FAPI, params=dict(symbol=coin + 'USDT', interval='15m', startTime=start, limit=1000), timeout=15)
+    r.raise_for_status()
+    return [[float(x) for x in row[:5]] for row in r.json()[:-1]]
+
+
+def track(send=None, fetch=bars_since):
+    """planner 每分鐘呼叫：更新自己記的單，停損移動夠多（>= 0.25R）或出場時通知一次。"""
+    g = load_log()
+    op = [t for t in g['trades'] if t.get('status') == 'OPEN']
+    for t in op:
+        try:
+            r = replay(t, fetch(t['coin'], t['ts']))
+        except Exception as ex:
+            print('own trade update failed', t['coin'], type(ex).__name__)
+            continue
+        name = f"你的 {t['coin']} {'多' if t['d'] > 0 else '空'}單（進場 {sig.fmt(t['entry'])}）"
+        msg = None
+        if r['status'] != 'OPEN':
+            t.update(r)
+            msg = {'SL': f"🛑 {name}碰到停損 {sig.fmt(r['exit'])}，結果 {r['R']:+.1f}R。照計畫出場，不要改停損、不要加碼攤平。",
+                   'TP': f"🎯 {name}到停利 {sig.fmt(r['exit'])}，結果 {r['R']:+.1f}R。",
+                   'TIME': f"⏰ {name}抱滿 {R.BIG['PC']['hold'] / 4:.0f} 小時，照計畫以收盤價 {sig.fmt(r['exit'])} 出場，結果 {r['R']:+.1f}R。"}[r['status']]
+        else:
+            t.update(sl=r['sl'], R=r['R'], last=r['last'])
+            if abs(r['sl'] - t['told']) >= 0.25 * t['dist']:
+                lock = t['d'] * (r['sl'] - t['entry']) / t['dist']
+                msg = f"🔧 {name}：停損移到 {sig.fmt(r['sl'])}（{'鎖住' if lock > 0 else '最多虧'} {abs(lock):.1f}R），目前 {r['R']:+.1f}R。"
+                t['told'] = r['sl']
+        if msg:
+            (send or print)(msg)
+    if op:
+        save_log(g)
+
+
+def close_text(coin, now=None):
+    coin = coin.upper().replace('USDT', '')
+    g = load_log()
+    op = [t for t in g['trades'] if t.get('status') == 'OPEN' and t['coin'] in (coin, '1000' + coin)]
+    if not op:
+        return f'沒有記錄中的 {coin} 單。'
+    for t in op:
+        t.update(status='MANUAL', end=int(now or time.time()))
+    save_log(g)
+    return f"已把 {coin} 的單標成自己平倉（最後一次更新時 {op[-1].get('R', 0):+.1f}R），不再追蹤。"
+
+
+def pos_text(now=None):
+    now = int(now or time.time())
+    g = load_log()
+    op = [t for t in g['trades'] if t.get('status') == 'OPEN']
+    L = ['自己記的單（照停利 5R、獲利後停損跟 2R 的框架追蹤；R 未扣手續費；唯讀）']
+    for t in op:
+        L.append(f"・{t['coin']} {'多' if t['d'] > 0 else '空'} 進場 {sig.fmt(t['entry'])}：目前 {t.get('R', 0):+.1f}R，停損 {sig.fmt(t['sl'])}，"
+                 f"停利 {sig.fmt(t['entry'] + t['d'] * R.BIG['PC']['tp'] * t['dist'])}，已抱 {(now - t['ts']) / 3600:.0f} 小時")
+    if not op:
+        L.append('目前沒有進行中的單。')
+    done = [t for t in g['trades'] if t.get('status') in ('SL', 'TP', 'TIME')]
+    if done:
+        rs = [t['R'] for t in done]
+        L.append(f"已結束 {len(done)} 筆（照框架走完的）：合計 {sum(rs):+.1f}R、賺 {sum(r > 0 for r in rs)} 筆；最近：" +
+                 '、'.join(f"{t['coin']} {t['R']:+.1f}R" for t in done[-5:]))
+    return '\n'.join(L)
 
 
 def calm(g, now, bars=None):
     """冷靜檢查的文字。"""
     ch = [c for c in g['checks'] if now - c['ts'] < DAY]
     tr = [t for t in g['trades'] if now - t['ts'] < DAY]
-    hit = sum(stopped(t, bars) for t in tr)
+    hit = sum(t.get('status') == 'SL' and t.get('R', 0) < 0 for t in tr)
     L = [f"過去 24 小時：問了 {len(ch)} 次（含這次）、記了 {len(tr)} 筆單" + (f"、其中 {hit} 筆已碰到停損" if tr else '')]
     if hit >= 2:
         L.append('⚠ 今天已經停損 2 筆以上。連虧之後最容易為了扳回而亂做，建議今天先停。')
