@@ -110,6 +110,22 @@ def wait_lines(tab, al, m, d):
     return ['・這個方向歷史上順風的條件：' + '，或 '.join(conds) + '。還沒到就是還沒到。'] if conds else []
 
 
+def funding_line(coin, d, dist_pct, get=None):
+    """最近 6 次資金費換算成每天，這個方向是付還是收、抱一天等於幾 R。抓不到回傳 None。"""
+    try:
+        rows = (get or (lambda sym: requests.get('https://fapi.binance.com/fapi/v1/fundingRate', params=dict(symbol=sym, limit=6), timeout=10).json()))(coin + 'USDT')
+        ts = [int(r['fundingTime']) for r in rows]
+        rate = float(np.mean([float(r['fundingRate']) for r in rows]))
+        per_day = rate * 86400_000 / ((ts[-1] - ts[0]) / (len(ts) - 1))
+    except Exception:
+        return None
+    cost = d * per_day                                  # 正 = 這個方向要付
+    t = f"・資金費：最近每天約 {abs(per_day) * 100:.3f}%，{'做多付、做空收' if per_day > 0 else '做空付、做多收'}；這筆{'每天付' if cost > 0 else '每天收'}約 {abs(cost) / dist_pct:.2f}R"
+    if cost / dist_pct > 0.15:
+        t += '\n  ⚠ 資金費很貴：抱幾天就吃掉一大塊，只適合短抱。'
+    return t
+
+
 def load_log():
     try:
         return json.load(open(LOG, encoding='utf-8'))
@@ -341,8 +357,9 @@ def text(coin, d, s, live=None, now=None, bars=None, log=True, alt=None):
     L += ['', '【如果還是要做】',
           f"・停損 {sig.fmt(price - d * dist)}（{sig.pct(price - d * dist, price)}，= 1R）；停利 {sig.fmt(price + d * b['tp'] * dist)}（{b['tp']:g}R）",
           f"・獲利超過 1R 後，停損跟在最佳 15 分收盤價後 {sig.fmt(b['trail'] * dist)}，只往有利方向移；最長抱 {b['hold'] / 4:.0f} 小時",
+          funding_line(coin, d, dist / price),
           f"・倉位：先決定這筆最多虧多少錢，名目部位 = 那個金額 ÷ {dist / price * 100:.2f}%（例：最多虧 100，部位約 {100 / (dist / price):,.0f}）",
           f"・進場後傳「{'多' if d > 0 else '空'} {coin} 成交價」，會記下這筆並給確切的停損停利價" if big else
           '・進場後照上面的停損、停利距離（用成交價重算）掛好；先掛停損再做別的事',
           '', '【冷靜檢查】'] + calm(g, now, bars)
-    return '\n'.join(L)
+    return '\n'.join(x for x in L if x is not None)
