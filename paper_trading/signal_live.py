@@ -28,7 +28,7 @@ FAPI = 'https://fapi.binance.com/fapi/v1'
 STEP = M.STEP
 EARLY_MS = 120_000             # 預告：收盤前 2 分鐘
 LOCK_PORT = 47613
-WATCH = [os.path.join(HERE, f) for f in ('signal_live.py', 'signal_monitor.py', 'signal_rules.py', 'survival_signals.py', 'planner.py', 'health.py', 'signal_stats.json')]
+WATCH = [os.path.join(HERE, f) for f in ('signal_live.py', 'signal_monitor.py', 'signal_rules.py', 'survival_signals.py', 'planner.py', 'health.py', 'trade_check.py', 'signal_stats.json')]
 http = requests.Session()
 
 

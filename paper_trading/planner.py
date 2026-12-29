@@ -7,6 +7,7 @@
      加上用回測分布的情境試算器）和 state/planner_snapshot.json。電腦上直接用瀏覽器打開 planner.html。
   2. Telegram 指令的內容（由 signal_live.py 收訊息後呼叫；只回應 .env 的 TELEGRAM_CHAT_ID）：
        /now     現在能不能進場、做多還是做空、停損停利放哪、還缺什麼條件
+       想多 BTC   開單前評估（trade_check.py）：現在的情境、歷史上同情境進場的結果、停損與倉位、冷靜檢查
        多 BTC 45600   自己開的單，算停損停利（空同理，任何幣安永續幣種）
        /status  模擬盤文字摘要 + 儀表板 HTML 檔（手機點開就是整頁）
        /compare 背景對照（5R、10R、順勢、雙順、雙順10R，signal_compare.py）目前的結果
@@ -297,6 +298,7 @@ def send_page():
 
 
 HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
+        '想多 BTC　開單前先問：像現在這樣進場歷史上結果如何、停損倉位怎麼放（做空打「想空」）\n'
         '多 BTC 45600　自己開的單，算停損停利（做空打「空」）\n'
         '/status　十天挑戰模擬盤與儀表板\n'
         '/compare　5R、10R、只做順勢、雙順、雙順＋10R 的背景對照\n'
@@ -305,12 +307,13 @@ HELP = ('/now　現在能不能進場、多還是空、停損停利放哪\n'
         '/crowd　備案 C：散戶多空比擁擠後做空的紀錄\n'
         '/health　各服務是否正常\n\n'
         '不用一直查：BTC、ETH 出現進場訊號會主動通知，之後停損要移、該出場也會通知。')
+WANT = re.compile(r'^(?:/check\s*)?(?:想|想要|想做)?\s*(多|空|做多|做空|long|short)\s*([a-z0-9]+)$')
 OWN = re.compile(r'^(多|空|做多|做空|long|short)\s*([a-z0-9]+?)\s+([\d,]*\.?\d+)$')
 
 
 def reply(text):
     """回應一則指令；需要整頁儀表板時回傳 True。"""
-    cmd, own = text.split('@')[0], OWN.match(text)
+    cmd, own, want = text.split('@')[0], OWN.match(text), WANT.match(text)
     if cmd in ('/status', 'status', '狀態'):
         return True
     if cmd in ('/now', 'now', '現在', 'btc', 'eth'):
@@ -329,7 +332,13 @@ def reply(text):
         send(crowd_text(load_json(CROWD, None)))
     elif cmd in ('/health', 'health', '健康'):
         send(health.text())
+    elif want:
+        import trade_check
+        st = load_json(SIGNAL, None)
+        send(trade_check.text(want[2], 1 if want[1] in ('多', '做多', 'long') else -1, st, sig.live_prices() if st else None))
     elif own and float(own[3].replace(',', '')) > 0:
+        import trade_check
+        trade_check.record_trade(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None))
         send(sig.frame_text(own[2], 1 if own[1] in ('多', '做多', 'long') else -1, float(own[3].replace(',', '')), load_json(SIGNAL, None)))
     elif text:
         send(HELP)
