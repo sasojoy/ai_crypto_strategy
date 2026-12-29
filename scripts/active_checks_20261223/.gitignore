@@ -1,0 +1,4 @@
+*.npz
+*.pkl
+*.log
+g_metrics/

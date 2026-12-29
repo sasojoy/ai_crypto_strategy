@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>策略規劃台</title>
+<meta name="claude:search" content="加密貨幣策略規劃台：一頁看市場狀態、十天生存挑戰模擬盤進度、備案狀態與決策日程，並用回測分布試算本金、場數與結果機率。白底、翠綠與淡粉色塊，像藥盒標籤的分區版面。也可稱為策略儀表板、情境試算器、資金規劃工具。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#111,#eef5f1);--mut:light-dark(#555,#a9bfb4);--em:#00a86b;--emd:light-dark(#00804f,#3fd69a);--pk:light-dark(#ffd6e0,#3a1d26);--pki:light-dark(#7a1030,#ffc2d1);--ln:light-dark(#e4e4e4,#1d3a2c);--card:light-dark(#f6faf8,#0a2118);--red:light-dark(#c4122f,#ff6b81)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:800;margin:0 0 12px}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.1;font-weight:800;margin:0 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.mut{color:var(--mut);font-size:14px}
+.top{background:var(--em);color:#fff}
+.top .mut{color:#e6fff4}
+.lead{font-size:clamp(18px,2.4vw,22px);font-weight:600;max-width:60ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:2px;margin-top:20px;background:#ffffff40}
+.kpi{background:var(--em);padding:12px 14px 14px 0}
+.kpi b{display:block;font-size:clamp(26px,4vw,36px);line-height:1.1;font-weight:800}
+.kpi span{font-size:14px}
+.pink{background:var(--pk);color:var(--pki)}
+.pink h2,.pink b{color:var(--pki)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+.grp{border-top:3px solid var(--ink);padding-top:10px;margin-top:18px}
+.grp h3{font-size:18px;margin:0;font-weight:800}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:14px;padding:3px 0}
+.bar{height:14px;background:var(--ln);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--emd)}
+.bar i.neg{background:var(--red)}
+.bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);text-decoration:none}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--ln);vertical-align:top}
+th{font-weight:600;color:var(--mut);font-size:14px}
+.tag{display:inline-block;padding:1px 8px;font-size:13px;font-weight:600;background:var(--ln);white-space:nowrap}
+.tag.ok{background:var(--em);color:#fff}.tag.warn{background:var(--red);color:#fff}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+label{font-size:14px;color:var(--mut);display:grid;gap:4px}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);width:100%}
+input:focus-visible,select:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:2px;background:var(--ln);margin:12px 0}
+.out div{background:var(--card);padding:12px}
+.out b{display:block;font-size:clamp(22px,3vw,30px);font-weight:800;line-height:1.15}
+.out .bad b{color:var(--red)}.out .good b{color:var(--emd)}
+.yrs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;align-items:end;height:120px;margin-top:8px}
+.yrs div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;font-size:13px;text-align:center}
+.yrs i{display:block;background:var(--emd)}
+.yrs i.neg{background:var(--red)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:2px;background:var(--ink)}
+.steps div{background:var(--bg);padding:14px}
+.steps b{font-size:22px;font-weight:800;display:block}
+code{overflow-wrap:anywhere;font-size:14px}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.row{grid-template-columns:6.5em minmax(0,1fr) 4.8em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<!--LIVE-->
+
+<section class="band" id="calc">
+<div class="wrap">
+<h2>情境試算：這樣玩，結果會落在哪</h2>
+<p class="mut">用回測走查的真實結果抽樣（2021～2026，每年 800 個 10 天開始點）。每一場的本金平分給同組 3 位交易員。只是過去的分布，不是預測，也沒算進回測以外的滑價。</p>
+<form id="f">
+<label>策略組<select id="g"></select></label>
+<label>總資金（USDT）<input id="bank" type="number" min="100" step="100" value="15000" inputmode="numeric"></label>
+<label>每場投入<input id="stake" type="number" min="50" step="50" value="5000" inputmode="numeric"></label>
+<label>連續玩幾場（每場 10 天）<input id="n" type="number" min="1" max="60" value="9" inputmode="numeric"></label>
+<label>參考哪些年<select id="yr"><option value="all">2021～2026 全部</option><option value="recent">只看 2025～2026</option></select></label>
+</form>
+<h3 style="margin:18px 0 0;font-size:18px">單一場（10 天）</h3>
+<div class="out" id="one"></div>
+<h3 style="margin:18px 0 0;font-size:18px" id="manyh">連續玩完之後的總資金</h3>
+<div class="out" id="many"></div>
+<div class="grid2">
+<div><p class="mut" style="margin-top:10px">結束總資金的分布（2,000 次模擬，每條是一個百分位）</p><div id="dist"></div></div>
+<div><p class="mut" style="margin-top:10px">這組每年的平均結果（每場本金 = 1）</p><div class="yrs" id="yrs"></div><p class="mut" id="yrnote" style="margin-top:6px"></p></div>
+</div>
+<p class="mut" id="caveat"></p>
+</div>
+</section>
+
+<script id="btdata" type="application/json">/*BT*/</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = x => Math.round(x).toLocaleString('en-US');
+const pct = x => (x * 100).toFixed(x < 0.1 && x > 0 ? 1 : 0) + '%';
+const CAVEAT = {
+  ev2x_P: '大幣收益型：滑價放大 3 倍仍約 +5%，但 2025、2026 兩年平均低於本金。',
+  ev2x_N: '收益全押型：滑價放大 2 倍時平均降到約 5,113（+2%），3 倍時賺頭沒了。',
+  ev2x: '第一組收益型：事先登記沒有通過（平均 5,150，p 0.14）。',
+  surv4x_L: '4 倍型：值是 3 位裡到達 4 倍的比例；沒到的部分以 0 計（實際「時間到」可能還剩一些錢，所以略偏保守）。',
+  surv4x: '4 倍型：值是 3 位裡到達 4 倍的比例；沒到的部分以 0 計（略偏保守）。'
+};
+let BT = null;
+
+function mults(g, yr) {
+  const ys = Object.keys(g.years).filter(y => yr === 'all' || +y >= 2025);
+  const k = g.kind === 'ev' ? 1 / 5000 : g.target_mult;
+  return ys.flatMap(y => g.years[y].v.map(v => v * k));
+}
+
+function q(a, p) { return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))]; }
+
+function draw() {
+  if (!BT) return;
+  const g = BT.groups.find(x => x.id === $('g').value) || BT.groups[0];
+  const bank = Math.max(1, +$('bank').value || 0), stake = Math.max(1, +$('stake').value || 0);
+  const n = Math.min(60, Math.max(1, Math.round(+$('n').value || 1)));
+  const m = mults(g, $('yr').value);
+  const s = m.slice().sort((a, b) => a - b);
+  const mean = m.reduce((a, b) => a + b, 0) / m.length;
+  const up = m.filter(x => x > 1).length / m.length, half = m.filter(x => x < 0.5).length / m.length;
+  const zero = m.filter(x => x < 0.01).length / m.length;
+  $('one').innerHTML = [
+    ['平均結束', fmt(stake * mean), mean >= 1 ? 'good' : 'bad'],
+    ['中位數', fmt(stake * q(s, 0.5)), ''],
+    ['結束時比本金多', pct(up), ''],
+    ['虧掉一半以上', pct(half), half > 0.25 ? 'bad' : ''],
+    ['幾乎歸零', pct(zero), zero > 0.1 ? 'bad' : '']
+  ].map(([a, b, c]) => `<div class="${c}"><span class="mut">${a}</span><b>${b}</b></div>`).join('');
+
+  // 連續 n 場：每場投入 min(stake, 剩餘資金)，獨立抽樣
+  let seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const R = 2000, ends = [];
+  for (let r = 0; r < R; r++) {
+    let b = bank;
+    for (let i = 0; i < n && b >= 1; i++) { const st = Math.min(stake, b); b += st * (m[Math.floor(rnd() * m.length)] - 1); }
+    ends.push(Math.max(0, b));
+  }
+  ends.sort((a, b) => a - b);
+  const pUp = ends.filter(x => x > bank).length / R, pHalf = ends.filter(x => x < bank / 2).length / R, pRuin = ends.filter(x => x < 1).length / R;
+  $('manyh').textContent = `連續玩 ${n} 場（約 ${n * 10} 天）之後的總資金`;
+  $('many').innerHTML = [
+    ['中位數', fmt(q(ends, 0.5)), q(ends, 0.5) >= bank ? 'good' : 'bad'],
+    ['比開始多的機率', pct(pUp), ''],
+    ['剩不到一半', pct(pHalf), pHalf > 0.2 ? 'bad' : ''],
+    ['全部輸光', pct(pRuin), pRuin > 0.05 ? 'bad' : ''],
+    ['差的 1 成情況', fmt(q(ends, 0.1)) + ' 以下', ''],
+    ['好的 1 成情況', fmt(q(ends, 0.9)) + ' 以上', '']
+  ].map(([a, b, c]) => `<div class="${c}"><span class="mut">${a}</span><b>${b}</b></div>`).join('');
+
+  const ps = [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95], hi = Math.max(q(ends, 0.95), bank) * 1.05;
+  $('dist').innerHTML = ps.map(p => {
+    const v = q(ends, p);
+    return `<div class="row"><span>第 ${p * 100} 百分位</span><span class="bar"><i class="${v < bank ? 'neg' : ''}" style="width:${(v / hi * 100).toFixed(1)}%"></i><u style="left:${(bank / hi * 100).toFixed(1)}%"></u></span><span class="num">${fmt(v)}</span></div>`;
+  }).join('') + `<p class="mut">黑線 = 開始的總資金 ${fmt(bank)}</p>`;
+
+  const k = g.kind === 'ev' ? 1 / 5000 : g.target_mult;
+  const ym = Object.keys(g.years).map(y => [y, g.years[y].v.reduce((a, b) => a + b, 0) / g.years[y].v.length * k]);
+  const ymax = Math.max(1.3, ...ym.map(x => x[1]));
+  $('yrs').innerHTML = ym.map(([y, v]) => `<div><span>${v.toFixed(2)}</span><i class="${v < 1 ? 'neg' : ''}" style="height:${(v / ymax * 80).toFixed(1)}%"></i><span>${y}</span></div>`).join('');
+  const neg = ym.filter(x => x[1] < 1).map(x => x[0]);
+  $('yrnote').textContent = neg.length ? `低於 1（虧錢）的年份：${neg.join('、')}` : '六年都高於 1（平均有賺）';
+  $('caveat').textContent = CAVEAT[g.id] || '';
+}
+
+function boot(bt) {
+  BT = bt;
+  $('g').innerHTML = BT.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}（${g.target_mult} 倍）</option>`).join('');
+  try { const s = JSON.parse(localStorage.getItem('planner-calc') || '{}'); for (const k of ['g', 'bank', 'stake', 'n', 'yr']) if (s[k] != null && $(k)) $(k).value = s[k]; } catch (e) {}
+  draw();
+}
+
+$('f').addEventListener('input', () => {
+  draw();
+  try { localStorage.setItem('planner-calc', JSON.stringify(Object.fromEntries(['g', 'bank', 'stake', 'n', 'yr'].map(k => [k, $(k).value])))); } catch (e) {}
+});
+$('f').addEventListener('submit', e => e.preventDefault());
+
+const inline = $('btdata').textContent.trim();
+if (inline.startsWith('{')) boot(JSON.parse(inline));
+else fetch('planner_backtest.json').then(r => r.json()).then(boot).catch(() => { $('one').textContent = '回測資料載入失敗'; });
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

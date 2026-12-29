@@ -1,0 +1,44 @@
+{
+ "2021": {
+  "real": 0.1958,
+  "real_flip": 0.1783,
+  "nocost": 0.2113,
+  "nocost_flip": 0.1895,
+  "timeup_nocost_flip": 0.0071
+ },
+ "2022": {
+  "real": 0.1571,
+  "real_flip": 0.1415,
+  "nocost": 0.1696,
+  "nocost_flip": 0.1552,
+  "timeup_nocost_flip": 0.1173
+ },
+ "2023": {
+  "real": 0.1404,
+  "real_flip": 0.1155,
+  "nocost": 0.1637,
+  "nocost_flip": 0.1299,
+  "timeup_nocost_flip": 0.5634
+ },
+ "2024": {
+  "real": 0.2008,
+  "real_flip": 0.1444,
+  "nocost": 0.2196,
+  "nocost_flip": 0.1613,
+  "timeup_nocost_flip": 0.2603
+ },
+ "2025": {
+  "real": 0.1933,
+  "real_flip": 0.165,
+  "nocost": 0.2167,
+  "nocost_flip": 0.1799,
+  "timeup_nocost_flip": 0.2465
+ },
+ "2026": {
+  "real": 0.1996,
+  "real_flip": 0.159,
+  "nocost": 0.2179,
+  "nocost_flip": 0.1814,
+  "timeup_nocost_flip": 0.3672
+ }
+}
