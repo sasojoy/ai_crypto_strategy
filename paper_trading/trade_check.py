@@ -91,6 +91,25 @@ def alt_state(coin):
     return None, None
 
 
+def wait_lines(tab, al, m, d):
+    """不是順風時：這個方向要等到什麼條件，歷史上才是順風。"""
+    good = [k.split('/') for k, c in tab.items() if k.count('/') == 2 and not k.startswith('pump') and verdict(c)[0] == '順風']
+    if not good:
+        return ['・山寨幣沒有任何一種情境歷史上是順風的，沒有「等到什麼條件就可以做」這回事。']
+    mine = [g for g in good if g[0] == al]
+    if not mine:
+        bad = [n for n, x in (('30 天', m['trend30']), ('3 天', m['trend3'])) if d * x <= 0]
+        return [f"・這個方向逆著{'、'.join(bad)}趨勢；歷史上順風的情境全部都是雙順，趨勢沒轉之前等不到。"]
+    rng = m['hi1'] - m['lo1']
+    lvl = m['lo1'] + 0.8 * rng if d > 0 else m['hi1'] - 0.8 * rng
+    conds = []
+    if any(g[1] == '追' for g in mine):
+        conds.append(f"1 小時 RSI {'高於 70' if d > 0 else '低於 30'}")
+    if any(g[2] == '貼近突破' and g[1] != '追' for g in mine):
+        conds.append(f"價格{'漲到' if d > 0 else '跌到'} {sig.fmt(lvl)} {'以上' if d > 0 else '以下'}（貼近 24 小時{'高點' if d > 0 else '低點'}）")
+    return ['・這個方向歷史上順風的條件：' + '，或 '.join(conds) + '。還沒到就是還沒到。'] if conds else []
+
+
 def load_log():
     try:
         return json.load(open(LOG, encoding='utf-8'))
@@ -298,6 +317,10 @@ def text(coin, d, s, live=None, now=None, bars=None, log=True, alt=None):
             L.append('→ 和丟硬幣差不多，扣掉成本後賺不到；進場的理由要來自別的地方。')
         else:
             L.append('→ 這種情境歷史上有優勢，但每筆結果差異很大，照下面的停損和倉位做才有意義。')
+            if c['r25'] < c['F5'] / 2:
+                L.append(f"  注意：2025 年起只有 {c['r25']:+.2f}R，比長期平均弱很多。")
+        if v != '順風':
+            L += wait_lines(tab, al, m, d)
     else:
         L.append('這種情境歷史上太少見，沒有可用的統計。')
     pc = tab.get(f"pump/{pu}/{'多' if d > 0 else '空'}") if pu else None
